@@ -1,0 +1,332 @@
+diff --git a/a/nodes.py b/b/nodes.py
+index 0623540..ce0b167 100644
+--- a/a/nodes.py
++++ b/b/nodes.py
+@@ -1,12 +1,14 @@
+ """
+-ComfyUI nodes of Steppe generative latent upscalers. Models live in models/latent_upscale_models; released models
+-are listed even when missing and are downloaded from Hugging Face on first use.
++ComfyUI nodes of Steppe generative latent upscalers (TensorForger, MIT), JanRT pinned copy of ComfyUI-Steppe df0ab4b.
++Changes: no downloads, no update checks, released models checked against pinned SHA-256, node ids prefixed JanRT.
++Models live in models/latent_upscale_models (put them there by hand, see README).
+ 
+ One loader lists the models of every supported VAE latent space (Wan 2.1, FLUX.2); the upscale nodes are shared
+ and take their latent space from the loaded model. Compatibility rule for saved workflows: never remove, rename or
+ reorder node inputs or released model names; new inputs only at the end, new models only appended.
+ """
+ 
++import hashlib
+ import logging
+ import os
+ from dataclasses import replace
+@@ -27,7 +29,7 @@ from .steppe.sampling import UpscaleSettings, count_model_passes, count_temporal
+ logger = logging.getLogger("steppe")
+ 
+ MODEL_FOLDER_NAME = "latent_upscale_models"
+-CATEGORY = "Steppe"
++CATEGORY = "JanRT/upscale"
+ UPSCALER_TYPE = "STEPPE_UPSCALER"
+ DTYPES = {"bfloat16": torch.bfloat16, "float32": torch.float32}
+ BYTES_PER_TOKEN_FACTOR = 10
+@@ -68,11 +70,13 @@ def model_directory() -> str:
+ def list_models() -> list[str]:
+     """
+     returns:
+-        released models (present or downloadable) first, then other local Steppe model files
++        Steppe model files present in models/latent_upscale_models (released ones first)
+     """
+     register_model_folder()
++    present = set(folder_paths.get_filename_list(MODEL_FOLDER_NAME))
++    released = [entry.file_name for entry in catalog.CATALOG if entry.file_name in present]
+     local = []
+-    for file_name in folder_paths.get_filename_list(MODEL_FOLDER_NAME):
++    for file_name in sorted(present):
+         if file_name in catalog.CATALOG_BY_FILE_NAME:
+             continue
+         try:
+@@ -81,18 +85,23 @@ def list_models() -> list[str]:
+                 local.append(file_name)
+         except Exception:
+             continue
+-    return [entry.file_name for entry in catalog.CATALOG] + local
++    return released + local or ["(put a steppe_*.safetensors in models/latent_upscale_models)"]
+ 
+ 
+ def resolve_model_path(model_name: str) -> str:
+     register_model_folder()
+     path = folder_paths.get_full_path(MODEL_FOLDER_NAME, model_name)
+-    if path is not None:
+-        return path
++    if path is None:
++        raise FileNotFoundError(f"{model_name} not found in models/{MODEL_FOLDER_NAME} (see README for the download)")
+     entry = catalog.CATALOG_BY_FILE_NAME.get(model_name)
+-    if entry is None:
+-        raise FileNotFoundError(f"{model_name} not found in models/{MODEL_FOLDER_NAME}")
+-    return catalog.download_model(entry, model_directory())
++    if entry is not None and entry.sha256:
++        digest = hashlib.sha256()
++        with open(path, "rb") as file:
++            while block := file.read(16 * 1024 * 1024):
++                digest.update(block)
++        if digest.hexdigest() != entry.sha256:
++            raise ValueError(f"{model_name}: SHA-256 {digest.hexdigest()} does not match the released {entry.sha256}")
++    return path
+ 
+ 
+ class SteppeModel:
+@@ -128,7 +137,7 @@ class SteppeLoadUpscaler:
+     DESCRIPTION = (
+         "Loads a Steppe latent upscaler. Pick a model for the VAE of your workflow: steppe_wan_2_1_* for the Wan 2.1 "
+         "VAE (Wan 2.1, Wan 2.2 14B, Qwen-Image, Krea 2), steppe_flux_2_* for the FLUX.2 VAE (FLUX.2 [dev] / [klein], "
+-        "MOSS-Image). Released models are downloaded from Hugging Face on first use."
++        "MOSS-Image). Released models are checked against their pinned SHA-256."
+     )
+ 
+     @classmethod
+@@ -136,7 +145,7 @@ class SteppeLoadUpscaler:
+         descriptions = "; ".join(f"{entry.file_name}: {entry.description}" for entry in catalog.CATALOG)
+         return {
+             "required": {
+-                "model_name": (list_models(), {"tooltip": f"Missing released models are downloaded. {descriptions}"}),
++                "model_name": (list_models(), {"tooltip": descriptions}),
+                 "dtype": (["auto", *DTYPES], {"default": "auto", "tooltip": "auto = bfloat16 where supported."}),
+             }
+         }
+@@ -144,9 +153,6 @@ class SteppeLoadUpscaler:
+     def load(self, model_name: str, dtype: str) -> tuple[SteppeModel]:
+         path = resolve_model_path(model_name)
+         upscaler = load_upscaler_file(path, resolve_dtype(dtype))
+-        entry = catalog.CATALOG_BY_FILE_NAME.get(model_name)
+-        if entry is not None:
+-            catalog.report_updates(entry.repository, entry.file_name, upscaler.info.version)
+         return (SteppeModel(upscaler),)
+ 
+ 
+@@ -370,14 +376,14 @@ class SteppeMeasureHFF:
+ 
+ 
+ NODE_CLASS_MAPPINGS = {
+-    "SteppeLoadUpscaler": SteppeLoadUpscaler,
+-    "SteppeUpscaleLatent": SteppeUpscaleLatent,
+-    "SteppeUpscaleLatentAdvanced": SteppeUpscaleLatentAdvanced,
+-    "SteppeMeasureHFF": SteppeMeasureHFF,
++    "JanRTSteppeLoadUpscaler": SteppeLoadUpscaler,
++    "JanRTSteppeUpscaleLatent": SteppeUpscaleLatent,
++    "JanRTSteppeUpscaleLatentAdvanced": SteppeUpscaleLatentAdvanced,
++    "JanRTSteppeMeasureHFF": SteppeMeasureHFF,
+ }
+ NODE_DISPLAY_NAME_MAPPINGS = {
+-    "SteppeLoadUpscaler": "Load Steppe Upscaler",
+-    "SteppeUpscaleLatent": "Steppe Upscale Latent",
+-    "SteppeUpscaleLatentAdvanced": "Steppe Upscale Latent (Advanced)",
+-    "SteppeMeasureHFF": "Steppe Measure HFF",
++    "JanRTSteppeLoadUpscaler": "Load Steppe Upscaler (JanRT)",
++    "JanRTSteppeUpscaleLatent": "Steppe Upscale Latent (JanRT)",
++    "JanRTSteppeUpscaleLatentAdvanced": "Steppe Upscale Latent Advanced (JanRT)",
++    "JanRTSteppeMeasureHFF": "Steppe Measure HFF (JanRT)",
+ }
+diff --git a/a/steppe/__pycache__/__init__.cpython-313.pyc b/b/steppe/__pycache__/__init__.cpython-313.pyc
+index a961d9c..26762fc 100644
+Binary files a/a/steppe/__pycache__/__init__.cpython-313.pyc and b/b/steppe/__pycache__/__init__.cpython-313.pyc differ
+diff --git a/a/steppe/__pycache__/catalog.cpython-313.pyc b/b/steppe/__pycache__/catalog.cpython-313.pyc
+index d093ab2..6af1a05 100644
+Binary files a/a/steppe/__pycache__/catalog.cpython-313.pyc and b/b/steppe/__pycache__/catalog.cpython-313.pyc differ
+diff --git a/a/steppe/__pycache__/flux_transformer.cpython-313.pyc b/b/steppe/__pycache__/flux_transformer.cpython-313.pyc
+index 0e25b67..2bd0449 100644
+Binary files a/a/steppe/__pycache__/flux_transformer.cpython-313.pyc and b/b/steppe/__pycache__/flux_transformer.cpython-313.pyc differ
+diff --git a/a/steppe/__pycache__/hff.cpython-313.pyc b/b/steppe/__pycache__/hff.cpython-313.pyc
+index 18c213d..d065581 100644
+Binary files a/a/steppe/__pycache__/hff.cpython-313.pyc and b/b/steppe/__pycache__/hff.cpython-313.pyc differ
+diff --git a/a/steppe/__pycache__/latent_spaces.cpython-313.pyc b/b/steppe/__pycache__/latent_spaces.cpython-313.pyc
+index 014c4d8..16eb08c 100644
+Binary files a/a/steppe/__pycache__/latent_spaces.cpython-313.pyc and b/b/steppe/__pycache__/latent_spaces.cpython-313.pyc differ
+diff --git a/a/steppe/__pycache__/model.cpython-313.pyc b/b/steppe/__pycache__/model.cpython-313.pyc
+index 5bb4f58..c03814e 100644
+Binary files a/a/steppe/__pycache__/model.cpython-313.pyc and b/b/steppe/__pycache__/model.cpython-313.pyc differ
+diff --git a/a/steppe/__pycache__/sampling.cpython-313.pyc b/b/steppe/__pycache__/sampling.cpython-313.pyc
+index 5a9bafa..9066061 100644
+Binary files a/a/steppe/__pycache__/sampling.cpython-313.pyc and b/b/steppe/__pycache__/sampling.cpython-313.pyc differ
+diff --git a/a/steppe/__pycache__/wan_transformer.cpython-313.pyc b/b/steppe/__pycache__/wan_transformer.cpython-313.pyc
+index f59c04a..6c8bc75 100644
+Binary files a/a/steppe/__pycache__/wan_transformer.cpython-313.pyc and b/b/steppe/__pycache__/wan_transformer.cpython-313.pyc differ
+diff --git a/a/steppe/catalog.py b/b/steppe/catalog.py
+index 48dae9b..fa2d77d 100644
+--- a/a/steppe/catalog.py
++++ b/b/steppe/catalog.py
+@@ -1,18 +1,14 @@
+ """
+-Released Steppe models and their Hugging Face repositories. Every model repository also has a `config.json`
+-catalog (model list, versions, recommended settings); it is fetched when a model is loaded to report newer
+-releases.
++Released Steppe models, their Hugging Face repositories and pinned SHA-256 (HF LFS hashes, read 2026-11-26:
++TensorForger/Steppe-Wan2.1 @ 8dab912, TensorForger/Steppe-Flux.2 @ ed6867c).
++JanRT copy: no downloads and no update checks. Models are placed in models/latent_upscale_models by hand.
+ """
+ 
+-import json
+ import logging
+ from dataclasses import dataclass
+ 
+ logger = logging.getLogger("steppe")
+ 
+-CATALOG_FILE_NAME = "config.json"
+-
+-
+ @dataclass(frozen=True)
+ class CatalogEntry:
+     file_name: str
+@@ -21,6 +17,7 @@ class CatalogEntry:
+     kind: str
+     version: str
+     description: str
++    sha256: str = ""
+ 
+ 
+ CATALOG: tuple[CatalogEntry, ...] = (
+@@ -31,6 +28,7 @@ CATALOG: tuple[CatalogEntry, ...] = (
+         kind="single_step",
+         version="1.0",
+         description="Default: single step, quality of the 20 step base model.",
++        sha256="ee61db8a6b754d690bdbd0deac31633beb1e0b2c46e14779133ba5f9230c0ce0",
+     ),
+     CatalogEntry(
+         file_name="steppe_wan_2_1_200M_base.safetensors",
+@@ -39,6 +37,7 @@ CATALOG: tuple[CatalogEntry, ...] = (
+         kind="flow",
+         version="1.0",
+         description="Multi step base model: most control (steps, CFG on hff), research; same quality as the 1-step model.",
++        sha256="85503d7004174431d40aa57ebeb3bfeb4501cbb5449800905c412fd73159f55e",
+     ),
+     CatalogEntry(
+         file_name="steppe_wan_2_1_20M_1step.safetensors",
+@@ -47,6 +46,7 @@ CATALOG: tuple[CatalogEntry, ...] = (
+         kind="single_step",
+         version="1.0",
+         description="Lite: single step, 10x smaller; very large outputs, real time use.",
++        sha256="5fc67dd2515788637010f42bf5436152295a240cc9840c86bdc746fb1e61a779",
+     ),
+     CatalogEntry(
+         file_name="steppe_flux_2_200M_1step.safetensors",
+@@ -55,6 +55,7 @@ CATALOG: tuple[CatalogEntry, ...] = (
+         kind="single_step",
+         version="1.0",
+         description="FLUX.2 default: single step, quality of the 30 step base model (images).",
++        sha256="66adb14dab1db5115f3db3d9ee439ca528d630c92734ecc6542c8284b48a092a",
+     ),
+     CatalogEntry(
+         file_name="steppe_flux_2_200M_base.safetensors",
+@@ -63,6 +64,7 @@ CATALOG: tuple[CatalogEntry, ...] = (
+         kind="flow",
+         version="1.0",
+         description="FLUX.2 multi step base model: most control (steps, CFG on hff), research; same quality as the 1-step model.",
++        sha256="971eadbcd75908b904da29c50b7258c3f08501c32812f7c7301a74fe0b11eb2d",
+     ),
+     CatalogEntry(
+         file_name="steppe_flux_2_20M_1step.safetensors",
+@@ -71,59 +73,7 @@ CATALOG: tuple[CatalogEntry, ...] = (
+         kind="single_step",
+         version="1.0",
+         description="FLUX.2 lite: single step, 10x smaller; very large outputs, real time use (with a tiny decoder).",
++        sha256="639ff10e85b22b31a74170af3fcbe1e81fcde63a99c19921ef2b4a0085cf63b7",
+     ),
+ )
+ CATALOG_BY_FILE_NAME = {entry.file_name: entry for entry in CATALOG}
+-
+-
+-def download_model(entry: CatalogEntry, directory: str) -> str:
+-    """
+-    returns:
+-        local path of the model file, downloaded into `directory` if missing
+-    """
+-    from huggingface_hub import hf_hub_download
+-
+-    logger.info("Steppe: downloading %s from %s", entry.file_name, entry.repository)
+-    return hf_hub_download(repo_id=entry.repository, filename=entry.file_name, local_dir=directory)
+-
+-
+-def fetch_repository_catalog(repository: str) -> dict | None:
+-    """
+-    returns:
+-        parsed `config.json` of the model repository (cached by huggingface_hub), None when offline or failing
+-    """
+-    try:
+-        from huggingface_hub import hf_hub_download
+-
+-        path = hf_hub_download(repo_id=repository, filename=CATALOG_FILE_NAME, etag_timeout=5)
+-        with open(path, encoding="utf-8") as file:
+-            return json.load(file)
+-    except Exception as error:
+-        logger.debug("Steppe: catalog of %s unavailable: %s", repository, error)
+-        return None
+-
+-
+-def report_updates(repository: str, file_name: str, local_version: str | None) -> None:
+-    """
+-    Logs a notice when the repository catalog lists a newer version of a loaded model.
+-    """
+-    catalog = fetch_repository_catalog(repository)
+-    if catalog is None:
+-        return
+-    remote = catalog.get("models", {}).get(file_name)
+-    if remote is None or local_version is None:
+-        return
+-    if parse_version(remote.get("version", "0")) > parse_version(local_version):
+-        logger.warning(
+-            "Steppe: %s %s is available (local %s), delete the file to download the new version",
+-            file_name,
+-            remote["version"],
+-            local_version,
+-        )
+-
+-
+-def parse_version(version: str) -> tuple[int, ...]:
+-    try:
+-        return tuple(int(part) for part in version.split("."))
+-    except ValueError:
+-        return (0,)
+diff --git a/a/steppe/model.py b/b/steppe/model.py
+index eff7304..4b0399e 100644
+--- a/a/steppe/model.py
++++ b/b/steppe/model.py
+@@ -12,7 +12,6 @@ import torch
+ from safetensors import safe_open
+ from safetensors.torch import load_file
+ 
+-from . import catalog
+ from .flux_transformer import FluxTransformerConfig, SteppeFluxTransformer
+ from .latent_spaces import LatentSpace, get_latent_space
+ from .sampling import UpscalerNetwork, UpscaleSettings, upscale_latents
+@@ -184,28 +183,12 @@ def load_upscaler_file(path: str, dtype: torch.dtype = torch.bfloat16) -> Steppe
+ 
+ def load_upscaler(name_or_path: str, directory: str | None = None, dtype: torch.dtype = torch.bfloat16) -> SteppeUpscaler:
+     """
+-    Loads a local model file, or a released model by file name (downloaded from Hugging Face into `directory`,
+-    default: the huggingface_hub cache).
++    Loads a local model file (JanRT copy: no downloads). `name_or_path` is a path, or a file name inside `directory`.
+     """
+-    if os.path.isfile(name_or_path):
+-        return load_upscaler_file(name_or_path, dtype)
+-    entry = catalog.CATALOG_BY_FILE_NAME.get(name_or_path) or catalog.CATALOG_BY_FILE_NAME.get(
+-        f"{name_or_path}.safetensors"
+-    )
+-    if entry is None:
+-        known = ", ".join(item.file_name for item in catalog.CATALOG)
+-        raise FileNotFoundError(f"{name_or_path} is neither a file nor a released model ({known})")
+-    if directory is None:
+-        from huggingface_hub import hf_hub_download
+-
+-        path = hf_hub_download(repo_id=entry.repository, filename=entry.file_name)
+-    else:
+-        path = os.path.join(directory, entry.file_name)
+-        if not os.path.isfile(path):
+-            path = catalog.download_model(entry, directory)
+-    upscaler = load_upscaler_file(path, dtype)
+-    catalog.report_updates(entry.repository, entry.file_name, upscaler.info.version)
+-    return upscaler
++    path = name_or_path if os.path.isfile(name_or_path) else os.path.join(directory or "", name_or_path)
++    if not os.path.isfile(path):
++        raise FileNotFoundError(f"{name_or_path} not found; put the model file in models/latent_upscale_models")
++    return load_upscaler_file(path, dtype)
+ 
+ 
+ __all__ = ["ModelInfo", "SteppeUpscaler", "load_upscaler", "load_upscaler_file", "make_release_metadata"]

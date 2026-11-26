@@ -1,0 +1,389 @@
+"""
+ComfyUI nodes of Steppe generative latent upscalers (TensorForger, MIT), JanRT pinned copy of ComfyUI-Steppe df0ab4b.
+Changes: no downloads, no update checks, released models checked against pinned SHA-256, node ids prefixed JanRT.
+Models live in models/latent_upscale_models (put them there by hand, see README).
+
+One loader lists the models of every supported VAE latent space (Wan 2.1, FLUX.2); the upscale nodes are shared
+and take their latent space from the loaded model. Compatibility rule for saved workflows: never remove, rename or
+reorder node inputs or released model names; new inputs only at the end, new models only appended.
+"""
+
+import hashlib
+import logging
+import os
+from dataclasses import replace
+
+import torch
+
+import comfy.model_management
+import comfy.model_patcher
+import comfy.utils
+import folder_paths
+
+from .steppe import catalog
+from .steppe.hff import compute_raw_immerkaer, quantile_normalize
+from .steppe.latent_spaces import LATENT_SPACES, LatentSpace
+from .steppe.model import SteppeUpscaler, load_upscaler_file, parse_model_info, read_metadata
+from .steppe.sampling import UpscaleSettings, count_model_passes, count_temporal_windows, target_size_of
+
+logger = logging.getLogger("steppe")
+
+MODEL_FOLDER_NAME = "latent_upscale_models"
+CATEGORY = "JanRT/upscale"
+UPSCALER_TYPE = "STEPPE_UPSCALER"
+DTYPES = {"bfloat16": torch.bfloat16, "float32": torch.float32}
+BYTES_PER_TOKEN_FACTOR = 10
+CHUNK_BYTES_FACTOR = 6
+
+HFF_TOOLTIP = (
+    "High frequency feature: target sharpness / fine detail of the upscaled result, [0...1] "
+    "(Immerkaer estimate, ReLAION calibrated). -1 = no hff, the model decides itself. "
+    "Use 'Steppe Measure HFF' to take it from a reference image."
+)
+GUIDANCE_TOOLTIP = (
+    "1-step models: distilled guidance (trained on 1-3 for Wan 2.1, 1-2 for FLUX.2, no extra cost); "
+    "1 = off (default, safe and stable), 2 also works well. "
+    "Base models: classifier free guidance between hff and negative hff (null by default). Wan 2.1: the hff effect "
+    "is subtle, larger values (4-8) are needed for a visible change; FLUX.2 reacts much more strongly to hff. "
+    "1 = off (2x faster)."
+)
+STEPS_TOOLTIP = "Base models only (1-step models ignore it). 0 = recommended: 20 for Wan 2.1, 30 for FLUX.2."
+SHIFT_TOOLTIP = "Base models: sigma shift of the sampling schedule. 0 = recommended: 4 for Wan 2.1, 2 for FLUX.2."
+TEMPORAL_TOOLTIP = (
+    "2x frame rate of videos: T -> 1 + 2 (T - 1) latent frames (4T - 3 -> 8T - 7 pixel frames). "
+    "Ignored for images and by image-only models (FLUX.2)."
+)
+
+
+def register_model_folder() -> None:
+    if MODEL_FOLDER_NAME not in folder_paths.folder_names_and_paths:
+        folder_paths.folder_names_and_paths[MODEL_FOLDER_NAME] = (
+            [os.path.join(folder_paths.models_dir, MODEL_FOLDER_NAME)],
+            {".safetensors"},
+        )
+
+
+def model_directory() -> str:
+    return folder_paths.get_folder_paths(MODEL_FOLDER_NAME)[0]
+
+
+def list_models() -> list[str]:
+    """
+    returns:
+        Steppe model files present in models/latent_upscale_models (released ones first)
+    """
+    register_model_folder()
+    present = set(folder_paths.get_filename_list(MODEL_FOLDER_NAME))
+    released = [entry.file_name for entry in catalog.CATALOG if entry.file_name in present]
+    local = []
+    for file_name in sorted(present):
+        if file_name in catalog.CATALOG_BY_FILE_NAME:
+            continue
+        try:
+            path = folder_paths.get_full_path(MODEL_FOLDER_NAME, file_name)
+            if parse_model_info(path, read_metadata(path)) is not None:
+                local.append(file_name)
+        except Exception:
+            continue
+    return released + local or ["(put a steppe_*.safetensors in models/latent_upscale_models)"]
+
+
+def resolve_model_path(model_name: str) -> str:
+    register_model_folder()
+    path = folder_paths.get_full_path(MODEL_FOLDER_NAME, model_name)
+    if path is None:
+        raise FileNotFoundError(f"{model_name} not found in models/{MODEL_FOLDER_NAME} (see README for the download)")
+    entry = catalog.CATALOG_BY_FILE_NAME.get(model_name)
+    if entry is not None and entry.sha256:
+        digest = hashlib.sha256()
+        with open(path, "rb") as file:
+            while block := file.read(16 * 1024 * 1024):
+                digest.update(block)
+        if digest.hexdigest() != entry.sha256:
+            raise ValueError(f"{model_name}: SHA-256 {digest.hexdigest()} does not match the released {entry.sha256}")
+    return path
+
+
+class SteppeModel:
+    """
+    Loaded upscaler plus the ComfyUI model patcher that moves it between devices under memory management.
+    """
+
+    def __init__(self, upscaler: SteppeUpscaler) -> None:
+        self.upscaler = upscaler
+        self.patcher = comfy.model_patcher.ModelPatcher(
+            upscaler.model,
+            load_device=comfy.model_management.get_torch_device(),
+            offload_device=comfy.model_management.unet_offload_device(),
+        )
+
+
+def resolve_dtype(dtype_name: str) -> torch.dtype:
+    if dtype_name != "auto":
+        return DTYPES[dtype_name]
+    device = comfy.model_management.get_torch_device()
+    try:
+        use_bf16 = comfy.model_management.should_use_bf16(device)
+    except Exception:
+        use_bf16 = torch.cuda.is_available() and torch.cuda.is_bf16_supported()
+    return torch.bfloat16 if use_bf16 else torch.float32
+
+
+class SteppeLoadUpscaler:
+    CATEGORY = CATEGORY
+    RETURN_TYPES = (UPSCALER_TYPE,)
+    RETURN_NAMES = ("upscaler",)
+    FUNCTION = "load"
+    DESCRIPTION = (
+        "Loads a Steppe latent upscaler. Pick a model for the VAE of your workflow: steppe_wan_2_1_* for the Wan 2.1 "
+        "VAE (Wan 2.1, Wan 2.2 14B, Qwen-Image, Krea 2), steppe_flux_2_* for the FLUX.2 VAE (FLUX.2 [dev] / [klein], "
+        "MOSS-Image). Released models are checked against their pinned SHA-256."
+    )
+
+    @classmethod
+    def INPUT_TYPES(cls) -> dict:
+        descriptions = "; ".join(f"{entry.file_name}: {entry.description}" for entry in catalog.CATALOG)
+        return {
+            "required": {
+                "model_name": (list_models(), {"tooltip": descriptions}),
+                "dtype": (["auto", *DTYPES], {"default": "auto", "tooltip": "auto = bfloat16 where supported."}),
+            }
+        }
+
+    def load(self, model_name: str, dtype: str) -> tuple[SteppeModel]:
+        path = resolve_model_path(model_name)
+        upscaler = load_upscaler_file(path, resolve_dtype(dtype))
+        return (SteppeModel(upscaler),)
+
+
+def estimate_memory(upscaler: SteppeUpscaler, samples_shape: tuple[int, ...], settings: UpscaleSettings) -> float:
+    """
+    args:
+        samples_shape: (B, C, T, H, W) of the latents as handed over
+    returns:
+        rough peak activation memory in bytes of one sample and temporal window
+    """
+    source_frames, height, width = samples_shape[2:]
+    patch = upscaler.latent_space.patch_size
+    height, width = height * patch, width * patch
+    if settings.temporal_window > 0:
+        source_frames = min(source_frames, settings.temporal_window + settings.temporal_context)
+    frames, target_height, target_width = target_size_of((source_frames, height, width), settings.spatial, settings.temporal)
+    config = upscaler.model.config
+    element_size = torch.finfo(upscaler.model.dtype).bits // 8
+    tokens = frames * target_height * target_width
+    chunk_tokens = max(target_height * target_width, 65536)
+    return element_size * (
+        BYTES_PER_TOKEN_FACTOR * tokens * config.width + CHUNK_BYTES_FACTOR * chunk_tokens * config.mlp_hidden
+    )
+
+
+def matches_latent_space(samples: torch.Tensor, space: LatentSpace) -> bool:
+    if samples.shape[1] != space.channels:
+        return False
+    return samples.ndim == 4 or (samples.ndim == 5 and (space.video or samples.shape[2] == 1))
+
+
+def check_latent(upscaler: SteppeUpscaler, samples: torch.Tensor) -> None:
+    space = upscaler.latent_space
+    if samples.ndim in (4, 5) and matches_latent_space(samples, space):
+        return
+    hint = ""
+    others = [other for other in LATENT_SPACES.values() if other is not space and matches_latent_space(samples, other)]
+    if others:
+        prefixes = " or ".join(f"steppe_{other.name}_*" for other in others)
+        hint = f" This looks like a {others[0].display_name} latent: load a {prefixes} model instead."
+    raise ValueError(
+        f"{upscaler.info.name} upscales {space.display_name} latents ({space.channels} channels; "
+        f"{space.compatible_models}), got shape {tuple(samples.shape)}.{hint}"
+    )
+
+
+def run_upscale(model: SteppeModel, latent: dict, settings: UpscaleSettings) -> tuple[dict]:
+    upscaler = model.upscaler
+    samples = latent["samples"]
+    check_latent(upscaler, samples)
+    frames = samples.shape[2] if samples.ndim == 5 else 1
+    if settings.temporal and frames > 1 and not upscaler.supports_temporal:
+        logger.info("Steppe: %s upscales spatially only, temporal is ignored", upscaler.info.name)
+    temporal = settings.temporal and frames > 1 and upscaler.supports_temporal
+    if not settings.spatial and not temporal:
+        logger.warning("Steppe: nothing to upscale (spatial off, temporal off, single frame or image-only model)")
+        return (latent,)
+    settings = upscaler.resolve_settings(replace(settings, temporal=temporal))
+    layout_shape = samples.shape if samples.ndim == 5 else (samples.shape[0], samples.shape[1], 1, *samples.shape[2:])
+    memory_required = estimate_memory(upscaler, tuple(layout_shape), settings)
+    try:
+        comfy.model_management.load_models_gpu([model.patcher], memory_required=memory_required, force_full_load=True)
+    except TypeError:
+        comfy.model_management.load_models_gpu([model.patcher], memory_required=memory_required)
+    device = model.patcher.load_device
+    total = samples.shape[0] * count_temporal_windows(frames, settings) * count_model_passes(upscaler.model, settings)
+    progress_bar = comfy.utils.ProgressBar(total)
+
+    def on_pass() -> None:
+        comfy.model_management.throw_exception_if_processing_interrupted()
+        progress_bar.update(1)
+
+    upscaled = upscaler.upscale(samples, settings, device, on_pass)
+    output = {key: value for key, value in latent.items() if key != "noise_mask"}
+    output["samples"] = upscaled.to(comfy.model_management.intermediate_device())
+    return (output,)
+
+
+def optional_hff(value: float) -> float | None:
+    return None if value < 0 else value
+
+
+def optional_positive(value: float) -> float | None:
+    """
+    0 (or less) = use the recommended value of the model
+    """
+    return None if value <= 0 else value
+
+
+def common_inputs() -> dict:
+    return {
+        "upscaler": (UPSCALER_TYPE,),
+        "latent": ("LATENT",),
+        "spatial": ("BOOLEAN", {"default": True, "tooltip": "2x height and width."}),
+        "temporal": ("BOOLEAN", {"default": False, "tooltip": TEMPORAL_TOOLTIP}),
+        "hff": ("FLOAT", {"default": 0.9, "min": -1.0, "max": 1.0, "step": 0.01, "tooltip": HFF_TOOLTIP}),
+        "guidance": ("FLOAT", {"default": 1.0, "min": 1.0, "max": 30.0, "step": 0.1, "tooltip": GUIDANCE_TOOLTIP}),
+        "steps": ("INT", {"default": 0, "min": 0, "max": 200, "tooltip": STEPS_TOOLTIP}),
+        "seed": ("INT", {"default": 0, "min": 0, "max": 0xFFFFFFFFFFFFFFFF, "control_after_generate": True}),
+    }
+
+
+class SteppeUpscaleLatent:
+    CATEGORY = CATEGORY
+    RETURN_TYPES = ("LATENT",)
+    FUNCTION = "upscale"
+    DESCRIPTION = (
+        "2x latent upscaling (spatial) and / or 2x frame rate (temporal, Wan 2.1 models) with a Steppe model. "
+        "The result is decoded directly with the VAE, no extra sampling pass needed."
+    )
+
+    @classmethod
+    def INPUT_TYPES(cls) -> dict:
+        return {"required": common_inputs()}
+
+    def upscale(
+        self,
+        upscaler: SteppeModel,
+        latent: dict,
+        spatial: bool,
+        temporal: bool,
+        hff: float,
+        guidance: float,
+        steps: int,
+        seed: int,
+    ) -> tuple[dict]:
+        settings = UpscaleSettings(
+            spatial=spatial,
+            temporal=temporal,
+            hff=optional_hff(hff),
+            guidance=guidance,
+            steps=optional_positive(steps),
+            seed=seed,
+        )
+        return run_upscale(upscaler, latent, settings)
+
+
+class SteppeUpscaleLatentAdvanced:
+    CATEGORY = CATEGORY
+    RETURN_TYPES = ("LATENT",)
+    FUNCTION = "upscale"
+    DESCRIPTION = "Steppe latent upscaling with sampler settings and temporal windows for long videos."
+
+    @classmethod
+    def INPUT_TYPES(cls) -> dict:
+        inputs = common_inputs()
+        inputs.update(
+            {
+                "negative_hff": (
+                    "FLOAT",
+                    {"default": -1.0, "min": -1.0, "max": 1.0, "step": 0.01, "tooltip": "Base model: hff of the negative guidance branch. -1 = no hff (null)."},
+                ),
+                "shift": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 20.0, "step": 0.1, "tooltip": SHIFT_TOOLTIP}),
+                "noise_scale": (
+                    "FLOAT",
+                    {"default": -1.0, "min": -1.0, "max": 2.0, "step": 0.01, "tooltip": "Initial noise temperature. -1 = trained default (1.0 with spatial, 0.8 temporal only)."},
+                ),
+                "temporal_window": (
+                    "INT",
+                    {"default": 0, "min": 0, "max": 1024, "tooltip": "Source latent frames per window for long videos, 0 = whole clip. Memory is handled without windows too; windows keep long clips closer to the training length (up to 17 source frames)."},
+                ),
+                "temporal_context": (
+                    "INT",
+                    {"default": 2, "min": 1, "max": 16, "tooltip": "Overlap frames before every window."},
+                ),
+            }
+        )
+        return {"required": inputs}
+
+    def upscale(
+        self,
+        upscaler: SteppeModel,
+        latent: dict,
+        spatial: bool,
+        temporal: bool,
+        hff: float,
+        guidance: float,
+        steps: int,
+        seed: int,
+        negative_hff: float,
+        shift: float,
+        noise_scale: float,
+        temporal_window: int,
+        temporal_context: int,
+    ) -> tuple[dict]:
+        settings = UpscaleSettings(
+            spatial=spatial,
+            temporal=temporal,
+            hff=optional_hff(hff),
+            guidance=guidance,
+            negative_hff=optional_hff(negative_hff),
+            steps=optional_positive(steps),
+            shift=optional_positive(shift),
+            noise_scale=None if noise_scale < 0 else noise_scale,
+            seed=seed,
+            temporal_window=temporal_window,
+            temporal_context=temporal_context,
+        )
+        return run_upscale(upscaler, latent, settings)
+
+
+class SteppeMeasureHFF:
+    CATEGORY = CATEGORY
+    RETURN_TYPES = ("FLOAT",)
+    RETURN_NAMES = ("hff",)
+    FUNCTION = "measure"
+    DESCRIPTION = (
+        "High frequency feature of an image or video frames ([0...1], averaged over the batch), "
+        "e.g. to match the sharpness of a reference. Measure at the target resolution."
+    )
+
+    @classmethod
+    def INPUT_TYPES(cls) -> dict:
+        return {"required": {"image": ("IMAGE",)}}
+
+    def measure(self, image: torch.Tensor) -> tuple[float]:
+        frames = image[..., :3].movedim(-1, 1).float()
+        raw = compute_raw_immerkaer(frames).mean(dim=0, keepdim=True)
+        value = quantile_normalize(raw).item()
+        return (round(value, 3),)
+
+
+NODE_CLASS_MAPPINGS = {
+    "JanRTSteppeLoadUpscaler": SteppeLoadUpscaler,
+    "JanRTSteppeUpscaleLatent": SteppeUpscaleLatent,
+    "JanRTSteppeUpscaleLatentAdvanced": SteppeUpscaleLatentAdvanced,
+    "JanRTSteppeMeasureHFF": SteppeMeasureHFF,
+}
+NODE_DISPLAY_NAME_MAPPINGS = {
+    "JanRTSteppeLoadUpscaler": "Load Steppe Upscaler (JanRT)",
+    "JanRTSteppeUpscaleLatent": "Steppe Upscale Latent (JanRT)",
+    "JanRTSteppeUpscaleLatentAdvanced": "Steppe Upscale Latent Advanced (JanRT)",
+    "JanRTSteppeMeasureHFF": "Steppe Measure HFF (JanRT)",
+}

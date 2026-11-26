@@ -1,0 +1,9 @@
+[project]
+name = "comfyui-janrt-upscalers"
+description = "Kandinsky ImageSR 2.0 on ComfyUI's own Kandinsky 5 layers, plus a pinned, offline copy of Steppe latent upscalers."
+version = "0.1.0"
+license = { file = "LICENSE" }
+dependencies = []
+
+[project.urls]
+Repository = "https://github.com/JanRTstudio/ComfyUI-JanRT-Upscalers"
