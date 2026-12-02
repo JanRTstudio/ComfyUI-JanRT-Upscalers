@@ -16,3 +16,15 @@
   - pinned SHA-256 check of the released models;
   - node ids prefixed `JanRT`.
 - Weights are not included (Steppe models are MIT; the Wan 2.1 VAE and FLUX.2 VAE are Apache-2.0).
+
+**`kandinsky_vsr/`**: a copy of the Kandinsky Lab's ComfyUI node for Kandinsky 6.0 VSR 2.0, https://github.com/kandinskylab/kandinsky-video-sr (`comfyui/kandinsky6_vsr/`), commit `6544fab`, Apache-2.0 (its `LICENSE` is kept in `kandinsky_vsr/`; the repository root is MIT).
+- Our changes are listed in `kandinsky_vsr/CHANGES_vs_upstream_6544fab.patch`:
+  - three optional settings that port the lab's own Python-library fixes into the node (library commit `b15e2aa`): `decode_spatial_splits` and `decode_segment_frames` (decode in strips and short segments; on 16 GB the upstream node runs out of memory), and `staged_residency` (one stage's model on the GPU at a time). Defaults are 4 / 4 / on, which fit a 16 GB card; 1 / 0 / off is the upstream behaviour;
+  - the lab's open PR #7 (head `e501bca`): the SR sampling settings attach only to the SR DiT, so the lab's text-to-video `kandinsky6` pack keeps loading beside this one;
+  - the model download route and button removed; Hub downloads refused (place the weights by hand);
+  - node ids prefixed `JanRT`.
+- Weights are not included (Kandinsky 6.0 VSR 2.0, MIT).
+
+**`recavsr/`**: a copy of ComfyUI-ReCaVSR by Pedro Marinho, https://github.com/PedroMarinhoDev/ComfyUI-ReCaVSR, commit `8317694`, GPL-3.0, with code adapted from ReCaVSR by USTC (https://github.com/kopperx/ReCaVSR, Apache-2.0). Its `LICENSE`, `LICENSE-APACHE` and `NOTICE` are kept in `recavsr/`.
+- Our changes are listed in `recavsr/CHANGES_vs_upstream_8317694.patch`: node ids prefixed `JanRT`, category moved. The code is otherwise unchanged.
+- Weights are not included: the prompt, FlashDecoder and bf16 transformer are kopper/ReCaVSR (Apache-2.0 on its model card, read 2026-12-02); the int8 transformer is Pedro Marinho's conversion (https://huggingface.co/PedroMarinhoDev/ReCaVSR-ComfyUI).

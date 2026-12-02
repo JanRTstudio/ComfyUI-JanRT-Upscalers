@@ -1,27 +1,40 @@
 # ComfyUI-JanRT-Upscalers
 
-Two new one-step upscalers for ComfyUI, from the JanRT Studio video on Kandinsky ImageSR 2.0, Steppe and SeedVR2:
+Four new upscalers for ComfyUI, from the JanRT Studio videos on image and video upscaling:
 
 - **Kandinsky ImageSR 2.0** (Kandinsky Lab, MIT). Pixels in, x2 or x4 out, one model step per 1024 px tile, with a creativity dial from 0 to 8. Our own node, built on ComfyUI's own Kandinsky 5 layers.
 - **Steppe** (TensorForger, MIT). A 2x latent upscaler that sits between KSampler and VAE Decode, for Wan 2.1-VAE models (Krea 2, Qwen-Image, Wan) and FLUX.2-VAE models (FLUX.2, FLUX 3 Klein, MOSS-Image). A pinned copy of ComfyUI-Steppe.
+- **Kandinsky VSR 2.0** (Kandinsky Lab, MIT weights). Video x2 or x4, two steps, up to 15s at 24 fps. A pinned copy of the lab's own ComfyUI node, **with the lab's memory fix ported in**, so it runs on a 16 GB card (below).
+- **ReCaVSR** (USTC, Apache-2.0 weights). One-step streaming video upscaling. A pinned copy of Pedro Marinho's ComfyUI port (GPL-3.0).
 
-> **Why a separate pack?** Both models were days old and had only community node packs. We read every line of this code.
+RelayVSR and SeedVR2, the other two in the video comparison, are built into ComfyUI: no pack needed.
+
+> **Why a separate pack?** These models were days old and had only community or lab node packs. We read every line of this code.
 > - It has **no network access**: no downloads, no update checks, no telemetry.
-> - It checks the official weights against pinned SHA-256 hashes.
+> - The image upscalers check the official weights against pinned SHA-256 hashes; the video files' hashes are listed below.
 > - It is frozen: it never updates itself, so nothing new reaches your ComfyUI unless you pull a new version yourself.
 >
-> Native ComfyUI support for Kandinsky ImageSR was requested in [ComfyUI #17998](https://github.com/Comfy-Org/ComfyUI/issues/17998). When it lands, prefer the core nodes. This pack is for trying it now.
+> Native ComfyUI support for Kandinsky ImageSR was requested in [ComfyUI #17998](https://github.com/Comfy-Org/ComfyUI/issues/17998). When native nodes land, prefer them. This pack is for trying the models now.
 
 ## Install
 
 ```
 cd ComfyUI/custom_nodes
-git clone --branch v0.1.0 https://github.com/JanRTstudio/ComfyUI-JanRT-Upscalers
+git clone --branch v0.2.0 https://github.com/JanRTstudio/ComfyUI-JanRT-Upscalers
+pip install -r ComfyUI-JanRT-Upscalers/requirements.txt
 ```
 
-No `pip install` is needed: the pack uses only what ComfyUI already ships. Restart ComfyUI.
+No git? On this page, **Releases > v0.2.0 > Source code (zip)**, and unzip it into `ComfyUI/custom_nodes`.
 
-## Weights (download by hand)
+`requirements.txt` is only for Kandinsky VSR (`loguru`, `omegaconf`, `pydantic`). On the Windows portable build, run it with ComfyUI's own Python, from the `ComfyUI_windows_portable` folder:
+
+```
+python_embeded\python.exe -m pip install -r ComfyUI\custom_nodes\ComfyUI-JanRT-Upscalers\requirements.txt
+```
+
+Without them, the other nodes still load and the console says what to install. Restart ComfyUI: every node is under **JanRT/upscale**.
+
+## Weights: image upscalers (download by hand)
 
 ### Kandinsky ImageSR 2.0: `ComfyUI/models/kandinsky_sr/Kandinsky-ImageSR-2.0/`
 
@@ -38,7 +51,7 @@ Get these files from [kandinskylab/Kandinsky-ImageSR-2.0](https://huggingface.co
 hf download kandinskylab/Kandinsky-ImageSR-2.0 --revision 7d5b5ed7def0b45b98f398c0b295a6b1658863db --local-dir ComfyUI/models/kandinsky_sr/Kandinsky-ImageSR-2.0 transformer/config.json transformer/diffusion_pytorch_model-00001-of-00003.safetensors transformer/diffusion_pytorch_model-00002-of-00003.safetensors transformer/diffusion_pytorch_model-00003-of-00003.safetensors
 ```
 
-On the first load the node checks all three hashes, which takes about 10 s. It writes a small `.janrt_verified.json` beside the files and afterwards re-checks only size and date.
+On the first load the node checks all three hashes, which takes about 10s. It writes a small `.janrt_verified.json` beside the files and afterwards re-checks only size and date.
 
 It also needs the FLUX.1 VAE `ae.safetensors` in `ComfyUI/models/vae/`: [Comfy-Org/z_image_turbo split_files/vae](https://huggingface.co/Comfy-Org/z_image_turbo/tree/main/split_files/vae) or FLUX.1-schnell.
 
@@ -51,6 +64,39 @@ It also needs the FLUX.1 VAE `ae.safetensors` in `ComfyUI/models/vae/`: [Comfy-O
 
 The 20M lite and multi-step base models also work; their hashes are in `steppe/steppe/catalog.py`. A released model whose hash doesn't match is refused.
 
+## Weights: video upscalers (download by hand)
+
+### Kandinsky VSR 2.0: `ComfyUI/models/diffusion_models/Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers/`
+
+The whole [Diffusers bundle](https://huggingface.co/kandinskylab/Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers/tree/02a370a0c968e56dfb5522c6fc9a13c5edc8059f) (revision `02a370a`, 17.5 GB), in its own folder layout. The DiT loads in core **Load Diffusion Model**; our two loaders read the VAE and the latent upscaler from the same folder.
+
+| File | Size | SHA-256 |
+|---|---|---|
+| `transformer/diffusion_pytorch_model.safetensors` | 3.19 GB | `e7213abb92ce6bfb9546dd6294465eece61eabaaa8df48883ceb3631662b739c` |
+| `vae/diffusion_pytorch_model.safetensors` | 6.96 GB | `079413ec24542e5c20bd98e6a49a82c0a1f3e64add1c2fc12eff3fdfe6498bf8` |
+| `latent_upscaler/diffusion_pytorch_model.safetensors` | 7.31 GB | `ee43faf02cda418cf368a9c391e27f90045b440d16088ad0c3d1a04b763dcd91` |
+| the `config.json` files, `model_index.json`, `scheduler/` | small | (read, not hashed) |
+
+```
+hf download kandinskylab/Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers --revision 02a370a0c968e56dfb5522c6fc9a13c5edc8059f --local-dir ComfyUI/models/diffusion_models/Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers
+```
+
+### ReCaVSR: `ComfyUI/models/recavsr/`
+
+| File | Size | From | SHA-256 |
+|---|---|---|---|
+| `transformer_int8_convrot.safetensors` (or the bf16 `transformer.safetensors`, 10.6 GB) | 6.27 GB | [PedroMarinhoDev/ReCaVSR-ComfyUI](https://huggingface.co/PedroMarinhoDev/ReCaVSR-ComfyUI) (`recavsr/` folder) | `70f77ac653a29dcab8cb8d5f5300acf27d9a3a45e9baf273fa4526fa43f66c9d` |
+| `prompt.safetensors` | 4.2 MB | [kopper/ReCaVSR](https://huggingface.co/kopper/ReCaVSR) | `325ee3b5ec7d8bd43bc7ab186be5272dec0877c04e7c01a46fd0893260c9c6a5` |
+| `flashdecoder.safetensors` | 229 MB | [kopper/ReCaVSR](https://huggingface.co/kopper/ReCaVSR) | `f4feb3e7b0b65f98e15bb709a1ba28dfaada7c06bf7fc0ce4cdbcb58803034e8` |
+
+```
+cd ComfyUI/models
+hf download kopper/ReCaVSR prompt.safetensors flashdecoder.safetensors --local-dir recavsr
+hf download PedroMarinhoDev/ReCaVSR-ComfyUI recavsr/transformer_int8_convrot.safetensors --local-dir .
+```
+
+ReCaVSR's `kernels: fast` uses Triton when it is installed and falls back to PyTorch when it isn't.
+
 ## Nodes
 
 | Node | What it does |
@@ -59,16 +105,38 @@ The 20M lite and multi-step base models also work; their hashes are in `steppe/s
 | Kandinsky ImageSR Upscale (JanRT) | x2 / x4. Creativity 0 stays closest to the input, 4 is the release default, 8 invents the most. **For real photos of people, stay at 0–4: 8 can change a face.** |
 | Load Steppe Upscaler (JanRT) | Lists the Steppe files you placed; checks released ones against their hash. |
 | Steppe Upscale Latent (JanRT) | 2x the latent; wire it between KSampler and VAE Decode. For 4x, chain two. On illustrations, hff 0.9 on both passes adds grain to flat areas; 0.6 on the second keeps them clean. For 4x, use VAE Decode (Tiled) on 16 GB. |
+| Load Kandinsky VSR VAE (JanRT) / Load Kandinsky VSR Latent Upscaler (JanRT) | Read `vae/` and `latent_upscaler/` from the Diffusers bundle. The latent upscaler's `target_scale` must match the upscale's scale (2x or 4x). |
+| Kandinsky VSR 2.0 Upscale (JanRT) | Video x2 / x2.25 / x4. `decode_spatial_splits` 4, `decode_segment_frames` 4 and `staged_residency` on are the defaults: they fit a 16 GB card. Set 1 / 0 / off for the lab's original behaviour on bigger cards. |
+| Load ReCaVSR (JanRT) | Loads the transformer you placed, with the prompt and FlashDecoder. |
+| ReCaVSR Upscale Video (JanRT) | Video in, video out, streamed block by block. **`color_fix: wavelet`** came closest to the real footage in our test; the default darkens dark clips. |
+
+## What we changed in Kandinsky VSR
+
+The lab's ComfyUI node decodes each tile in one piece and keeps the VAE, the latent upscaler and the DiT on the GPU together. On a 16 GB card, x4 ran out of memory and x2 spilled into shared memory. The lab's own Python library already fixed both (commit `b15e2aa`); the node never used it. We ported it in:
+
+- **Decode in strips and short segments** (`decode_spatial_splits`, `decode_segment_frames`): x4 on a 480x192, 73-frame clip went from out of memory to 218s (11 GB peak).
+- **One stage on the GPU at a time** (`staged_residency`): x2 on a 480x832, 81-frame clip went from 1585s to 431s, bit-identical output.
+
+We also took the lab's open fix for loading beside their text-to-video pack (PR #7). Every change is in `kandinsky_vsr/CHANGES_vs_upstream_6544fab.patch`.
 
 ## Measured on an RTX 4070 Ti SUPER 16 GB, 32 GB RAM (960×1280 in)
 
 | | 2x | 4x |
 |---|---|---|
-| Kandinsky ImageSR 2.0 (this pack) | 13 s | 43 s |
-| Steppe 200M (latent in, VAE decode included) | 4 s | 24 s and up (the 4K VAE decode is the limit) |
+| Kandinsky ImageSR 2.0 (this pack) | 13s | 43s |
+| Steppe 200M (latent in, VAE decode included) | 4s | 24s and up (the 4K VAE decode is the limit) |
 
 Our Kandinsky output matches the official Diffusers pipeline to 54 dB PSNR at x2 and 52 dB at x4 (bf16 rounding).
 
+### Video: a 3s clip, 270p to 1080p (x4)
+
+| | time | peak VRAM |
+|---|---|---|
+| RelayVSR (core) | 9s | 7.4 GB |
+| ReCaVSR (this pack, int8, wavelet) | 11s | 12.7 GB |
+| SeedVR2 7B int8 (core) | 145s | 14.1 GB |
+| Kandinsky VSR 2.0 (this pack) | 335s | 15.6 GB |
+
 ## Credits
 
-Kandinsky Lab (model and reference pipeline), TensorForger (Steppe), ComfyUI (Kandinsky 5 layers). Details in `NOTICE.md`.
+Kandinsky Lab (models, reference pipelines and the VSR node), TensorForger (Steppe), Pedro Marinho (ReCaVSR's ComfyUI port) and the ReCaVSR authors at USTC, ComfyUI (Kandinsky 5 layers). Details in `NOTICE.md`.

@@ -1,0 +1,28 @@
+--- a/nodes.py
++++ b/recavsr/nodes.py
+@@ -35,9 +35,9 @@
+     def define_schema(cls):
+         files = _files()
+         return io.Schema(
+-            node_id="ReCaVSRLoader",
+-            display_name="ReCaVSR Model Loader",
+-            category="ReCaVSR",
++            node_id="JanRTReCaVSRLoader",
++            display_name="Load ReCaVSR (JanRT)",
++            category="JanRT/upscale",
+             description="Loads ReCaVSR (the Wan2.2-based one-step streaming video super-resolution transformer) with its "
+                         "prompt embedding and FlashDecoder from models/recavsr.",
+             inputs=[
+@@ -64,9 +64,9 @@
+     @classmethod
+     def define_schema(cls):
+         return io.Schema(
+-            node_id="ReCaVSRUpscale",
+-            display_name="ReCaVSR Upscale Video",
+-            category="ReCaVSR",
++            node_id="JanRTReCaVSRUpscale",
++            display_name="ReCaVSR Upscale Video (JanRT)",
++            category="JanRT/upscale",
+             description="One-step streaming video super-resolution: 21 frames, then 8 at a time, each block decoded and "
+                         "encoded into the output video as it is generated, so a clip's length costs disk, not memory.",
+             inputs=[

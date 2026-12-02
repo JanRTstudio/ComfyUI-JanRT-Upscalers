@@ -1,9 +1,33 @@
-"""JanRT Upscalers: Kandinsky ImageSR 2.0 (our own node on ComfyUI's Kandinsky 5 layers) and Steppe (pinned copy).
-No network access, no downloads, no update checks: weights are placed by hand and checked against pinned SHA-256."""
+"""JanRT Upscalers: Kandinsky ImageSR 2.0 (our own node on ComfyUI's Kandinsky 5 layers), Steppe, Kandinsky VSR 2.0 and
+ReCaVSR (pinned copies). No network access, no downloads, no update checks: weights are placed by hand."""
+import logging
 
 from .kandinsky_sr.nodes import NODE_CLASS_MAPPINGS as _K, NODE_DISPLAY_NAME_MAPPINGS as _KD
 from .steppe.nodes import NODE_CLASS_MAPPINGS as _S, NODE_DISPLAY_NAME_MAPPINGS as _SD
 
 NODE_CLASS_MAPPINGS = {**_K, **_S}
 NODE_DISPLAY_NAME_MAPPINGS = {**_KD, **_SD}
+
+# The video upscalers need a few packages ComfyUI may not have (requirements.txt): if one is missing, the image nodes
+# above still load and the log says what to install.
+try:
+    from .kandinsky_vsr.nodes import NODE_CLASS_MAPPINGS as _V, NODE_DISPLAY_NAME_MAPPINGS as _VD
+    from .kandinsky_vsr.register import register as _register_kandinsky_vsr
+
+    _register_kandinsky_vsr()  # lets core Load Diffusion Model read the Kandinsky VSR DiT (other weights pass through)
+    NODE_CLASS_MAPPINGS.update(_V)
+    NODE_DISPLAY_NAME_MAPPINGS.update(_VD)
+except ImportError as e:
+    logging.warning("JanRT Upscalers: Kandinsky VSR nodes not loaded (%s). Run: pip install -r requirements.txt", e)
+
+try:
+    from .recavsr.nodes import ReCaVSRLoader, ReCaVSRUpscale
+
+    for _n in (ReCaVSRLoader, ReCaVSRUpscale):
+        _s = _n.GET_SCHEMA()
+        NODE_CLASS_MAPPINGS[_s.node_id] = _n
+        NODE_DISPLAY_NAME_MAPPINGS[_s.node_id] = _s.display_name
+except ImportError as e:
+    logging.warning("JanRT Upscalers: ReCaVSR nodes not loaded (%s). Run: pip install -r requirements.txt", e)
+
 __all__ = ["NODE_CLASS_MAPPINGS", "NODE_DISPLAY_NAME_MAPPINGS"]

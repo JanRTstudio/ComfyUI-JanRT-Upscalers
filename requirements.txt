@@ -1,0 +1,4 @@
+# Kandinsky VSR 2.0 (kandinsky_vsr/). The image upscalers and ReCaVSR need nothing beyond ComfyUI.
+loguru>=0.7.0
+omegaconf>=2.3.0
+pydantic>=2.0

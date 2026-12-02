@@ -1,0 +1,263 @@
+--- a/comfyui/kandinsky6_vsr/nodes.py
++++ b/kandinsky_vsr/nodes.py
+@@ -27,7 +27,7 @@
+     run_latent_upscaler,
+ )
+ from .runtime.core.algo.tiling_utils import TileGrid, extract_all_tiles, stitch_tiles_hanning
+-from .runtime.core.components.model.vae_io import cast_to_module_dtype, decode_latent_to_uint8
++from .runtime.core.components.model.vae_io import cast_to_module_dtype, decode_latent_to_uint8, denormalize_to_uint8
+ from .runtime.core.components.video_kvae.cached_model import CachedCausalVAE
+ from .runtime.pipeline.diffusers_bundle import (
+     COMPONENT_WEIGHTS,
+@@ -46,7 +46,7 @@
+ SR_MODEL_FOLDER = "kandinsky6_sr"
+ folder_paths.add_model_folder_path(SR_MODEL_FOLDER, SR_MODEL_DIR)
+ 
+-CATEGORY = "Kandinsky6 SR"
++CATEGORY = "JanRT/upscale"
+ SPATIAL_FACTOR = int(VAE["spatial_factor"])
+ TEMPORAL_FACTOR = int(VAE["temporal_factor"])
+ VISUAL_SIZE = int(SR_COMMON["visual_size"])
+@@ -360,14 +360,87 @@
+     }
+ 
+ 
++# --- ComfyVideo patch (2026-12-01): KVAE decode splits for 16 GB cards -------------
++# spatial_decode_spans / blend_spatial_decode are the lab's own helpers from the
++# kandinsky_sr library v1.1.0 (src/kandinsky_sr/core/algo/tiling_utils.py, commit b15e2aa),
++# which the ComfyUI node did not use. Defaults (1 strip, 0 = 16-frame segments) keep
++# the upstream behaviour unchanged.
++
++
++def spatial_decode_spans(width, splits, overlap):
++    """Split latent columns into overlapping vertical decoder strips."""
++    if splits <= 1:
++        return [(0, width)]
++    if splits > width:
++        raise ValueError(f"Cannot split {width} latent columns into {splits} strips")
++    base = width // splits
++    return [(0 if i == 0 else max(0, i * base - overlap),
++             width if i == splits - 1 else min(width, (i + 1) * base + overlap))
++            for i in range(splits)]
++
++
++def blend_spatial_decode(parts, spans, width, overlap):
++    """Cross-fade decoded strips with normalized linear overlap weights."""
++    if len(parts) == 1:
++        return parts[0]
++    scale = parts[0].shape[-1] // (spans[0][1] - spans[0][0])
++    canvas = parts[0].float().new_zeros(*parts[0].shape[:-1], width * scale)
++    weights = canvas.new_zeros(1, *([1] * (canvas.dim() - 2)), width * scale)
++    fade = overlap * scale
++    for raw, (start, end) in zip(parts, spans, strict=True):
++        part = raw.float()
++        ramp = part.new_ones(part.shape[-1])
++        if fade > 0:
++            if start > 0:
++                ramp[:fade] = torch.linspace(0.0, 1.0, fade, device=part.device)
++            if end < width:
++                ramp[-fade:] = torch.linspace(1.0, 0.0, fade, device=part.device)
++        canvas[..., start * scale:end * scale] += part * ramp
++        weights[..., start * scale:end * scale] += ramp
++    return (canvas / weights.clamp_min(torch.finfo(weights.dtype).tiny)).round().clamp(0, 255).to(parts[0].dtype)
++
++
++def _decode_split_list(latent_frames, temporal, segment_frames):
++    """Pixel-space segment sizes for CachedCausalVAE.decode (first segment carries the causal frame)."""
++    per = max(1, segment_frames // temporal)
++    if latent_frames == 1:
++        return [1]
++    sizes = [per] * ((latent_frames - 1) // per)
++    if (latent_frames - 1) % per:
++        sizes.append((latent_frames - 1) % per)
++    sizes[0] += 1
++    return [n * temporal for n in sizes]
++
++
++
+ class _SRRun:
+     """One tiled SR run: ComfyUI loads each model before the stage that needs it."""
+ 
+-    def __init__(self, sr_model, sr_vae, upscaler, memory, progress):
++    def __init__(self, sr_model, sr_vae, upscaler, memory, progress, decode_splits=1, decode_segment_frames=0,
++                 staged=False):
++        self.decode_splits, self.decode_segment_frames = decode_splits, decode_segment_frames
++        self.staged = staged
+         self.sr_model, self.sr_vae, self.upscaler = sr_model, sr_vae, upscaler
+         self.memory, self.progress = memory, progress
+         self.device = sr_model.load_device
+ 
++    def _release(self, *patchers):
++        """JanRT patch: the lab library's staged residency (offload.use per stage, commit b15e2aa).
++        Dynamic VRAM never unloads one dynamic model for another, so the VAE, latent upscaler and DiT
++        stayed resident together and spilled a 16 GB card; move the stages not in use off the GPU."""
++        if not self.staged:
++            return
++        patchers = [p for p in patchers if p is not None]
++        gone = False
++        for i in range(len(mm.current_loaded_models) - 1, -1, -1):
++            loaded = mm.current_loaded_models[i].model
++            if loaded is not None and any(loaded is p or loaded.is_clone(p) for p in patchers):
++                mm.current_loaded_models[i].model_unload()
++                mm.current_loaded_models.pop(i)
++                gone = True
++        if gone:
++            mm.soft_empty_cache()
++
+     def _load(self, patcher, stage):
+         mm.load_models_gpu([patcher], memory_required=self.memory[stage])
+ 
+@@ -410,8 +483,25 @@
+         with _autocast(self.device):
+             latents = latent.reshape(batch, -1, *latent.shape[1:]) / self.sr_vae.scaling_factor
+             latents = latents.permute(0, 4, 1, 2, 3)
+-            decoded = [decode_latent_to_uint8(vae, latents[index : index + 1]) for index in range(batch)]
+-        return torch.cat(decoded, dim=0)
++            if self.decode_splits <= 1 and not self.decode_segment_frames:
++                decoded = [decode_latent_to_uint8(vae, latents[index : index + 1]) for index in range(batch)]
++                return torch.cat(decoded, dim=0)
++            width, overlap = latents.shape[-1], 4
++            spans = spatial_decode_spans(width, self.decode_splits, overlap)
++            temporal = vae.conf["enc"]["temporal_compress_times"]
++            split = None
++            if self.decode_segment_frames:
++                split = _decode_split_list(latents.shape[2], temporal, self.decode_segment_frames)
++
++            def one(z):
++                z = cast_to_module_dtype(vae, z)
++                return denormalize_to_uint8(vae, vae.decode(z, split).sample)
++
++            out = []
++            for index in range(batch):
++                parts = [one(latents[index : index + 1, ..., a:b]) for a, b in spans]
++                out.append(blend_spatial_decode(parts, spans, width, overlap))
++        return torch.cat(out, dim=0)
+ 
+     def tiles(self, tile_inputs, prepare, *, seed, num_steps, tiles_batch_size):
+         """Canonical ``_run_tile_batches``: the seed advances once per tile."""
+@@ -429,7 +519,9 @@
+         for start in range(0, len(tile_inputs), tiles_batch_size):
+             mm.throw_exception_if_processing_interrupted()
+             chunk = tile_inputs[start : start + tiles_batch_size]
++            self._release(self.sr_model)
+             lq_latent = prepare(chunk).to(device=self.device, dtype=dtype)
++            self._release(self.upscaler.patcher if self.upscaler is not None else None, self.sr_vae.patcher)
+             initial = sampling.degraded_start(
+                 lq_latent,
+                 seed=seed + start,
+@@ -437,6 +529,7 @@
+                 noise_type=str(settings["lq_noise_type"]),
+             )
+             latent = sampling.sample(self.sr_model, initial, len(chunk), num_steps, self.progress, self.memory["dit"])
++            self._release(self.sr_model)
+             outputs.extend(sample.float().cpu() for sample in self.decode(latent, len(chunk)))
+         return outputs
+ 
+@@ -503,6 +596,22 @@
+                     {"tooltip": "Weights matching the scale (x2 for 2x and 2.25x). Omit for the pixel route."},
+                 ),
+                 "audio": ("AUDIO",),
++                "decode_spatial_splits": (
++                    "INT",
++                    {"default": 4, "min": 1, "max": 8,
++                     "tooltip": "JanRT patch: vertical strips per KVAE tile decode (lab library v1.1.0). 4 fits a 16 GB card; 1 = upstream."},
++                ),
++                "decode_segment_frames": (
++                    "INT",
++                    {"default": 4, "min": 0, "max": 64, "step": 4,
++                     "tooltip": "JanRT patch: pixel frames per KVAE decode segment. 4 fits a 16 GB card; 0 = upstream (16)."},
++                ),
++                "staged_residency": (
++                    "BOOLEAN",
++                    {"default": True,
++                     "tooltip": "JanRT patch: keep only the current stage's model (VAE, latent upscaler or DiT) "
++                                "on the GPU, as the lab library does (b15e2aa). On by default; off = upstream."},
++                ),
+                 "use_nabla": (
+                     "BOOLEAN",
+                     {
+@@ -540,6 +649,9 @@
+         latent_upscaler=None,
+         audio=None,
+         use_nabla=False,
++        decode_spatial_splits=4,
++        decode_segment_frames=4,
++        staged_residency=True,
+     ):
+         if scale not in _SCALES:
+             raise ValueError(f"Unknown SR scale {scale!r}.")
+@@ -563,7 +675,8 @@
+         frames, _, height, width = video.shape
+         memory = _memory_required(frames, (height, width), tiles_batch_size)
+         bar = comfy.utils.ProgressBar(1)
+-        run = _SRRun(sr_model, sr_vae, upscaler, memory, bar.update)
++        run = _SRRun(sr_model, sr_vae, upscaler, memory, bar.update, decode_spatial_splits, decode_segment_frames,
++                     staged_residency)
+ 
+         if upscaler is not None:
+             padding = source_padding(
+@@ -603,12 +716,12 @@
+ 
+ 
+ NODE_CLASS_MAPPINGS = {
+-    "Kandinsky6SRVAELoader": Kandinsky6SRVAELoader,
+-    "Kandinsky6LatentUpscalerLoader": Kandinsky6LatentUpscalerLoader,
+-    "Kandinsky6VSRUpscale": Kandinsky6VSRUpscale,
++    "JanRTKandinskyVSRVAELoader": Kandinsky6SRVAELoader,
++    "JanRTKandinskyVSRLatentUpscalerLoader": Kandinsky6LatentUpscalerLoader,
++    "JanRTKandinskyVSRUpscale": Kandinsky6VSRUpscale,
+ }
+ NODE_DISPLAY_NAME_MAPPINGS = {
+-    "Kandinsky6SRVAELoader": "Kandinsky6 SR VAE Loader",
+-    "Kandinsky6LatentUpscalerLoader": "Kandinsky6 SR Latent Upscaler Loader",
+-    "Kandinsky6VSRUpscale": "Kandinsky6 SR Upscale",
++    "JanRTKandinskyVSRVAELoader": "Load Kandinsky VSR VAE (JanRT)",
++    "JanRTKandinskyVSRLatentUpscalerLoader": "Load Kandinsky VSR Latent Upscaler (JanRT)",
++    "JanRTKandinskyVSRUpscale": "Kandinsky VSR 2.0 Upscale (JanRT)",
+ }
+--- a/comfyui/kandinsky6_vsr/register.py
++++ b/kandinsky_vsr/register.py
+@@ -105,12 +105,19 @@
+     return detect_unet_config
+ 
+ 
++def _is_sr_model(model):
++    """Whether ``model`` is this pack's SR DiT: other Kandinsky 6 DiTs (text-to-video) also have ``n_grid``.
++    JanRT: from the lab's open PR #7 (head e501bca), so the lab's text-to-video pack keeps loading beside this one."""
++    model_config = getattr(model.model, "model_config", None)
++    return getattr(model_config, "unet_config", {}).get("image_model") == SR_IMAGE_MODEL
++
++
+ def _bundle_aware_loader(current):
+     """``Load Diffusion Model`` knows only the weights path: read the SR sampling settings beside it."""
+ 
+     def load_diffusion_model(unet_path, *args, **kwargs):
+         model = current(unet_path, *args, **kwargs)
+-        if hasattr(model.model.diffusion_model, "n_grid"):
++        if _is_sr_model(model):
+             attach_bundle_sampling(model, unet_path)
+         return model
+ 
+--- a/comfyui/kandinsky6_vsr/runtime/pipeline/hub.py
++++ b/kandinsky_vsr/runtime/pipeline/hub.py
+@@ -25,7 +25,6 @@
+ from pathlib import Path
+ from typing import NamedTuple
+ 
+-from huggingface_hub import snapshot_download
+ from loguru import logger
+ 
+ from ..pipeline.diffusers_bundle import (
+@@ -88,10 +87,8 @@
+ 
+ 
+ def download_hf_repo(repo_id: str, allow_patterns: tuple[str, ...] | None = None) -> Path:
+-    """Snapshot-download a Hub repo, or only the files matching ``allow_patterns`` (cached)."""
+-    logger.info("Resolving Hugging Face repo '{}' ({}; cached)...", repo_id, allow_patterns or "whole snapshot")
+-    patterns = list(allow_patterns) if allow_patterns is not None else None
+-    return Path(snapshot_download(repo_id=repo_id, allow_patterns=patterns))
++    """JanRT: this pack never downloads. Place the weights by hand (README)."""
++    raise RuntimeError(f"JanRT Upscalers does not download ({repo_id}): place the weights by hand, see the README.")
+ 
+ 
+ def download_bundle_component(repo_id: str, component: str) -> Path | None:
