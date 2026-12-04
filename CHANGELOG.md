@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.2.2 (2026-12-03)
+
+ReCaVSR on an older ComfyUI, after a viewer's report: its two nodes were listed under Missing Node Packs although the pack was installed.
+
+- **The README says what ComfyUI it needs: v0.46.0 or newer.** ReCaVSR imports core attention added in ComfyUI v0.38.0, and its `kernels: fast` setting uses a comfy-kitchen kernel that ComfyUI v0.46.0 brings in. On an older ComfyUI the other nodes load, but ReCaVSR's two don't.
+- **The console says to update ComfyUI** when ReCaVSR doesn't load, instead of pointing to `requirements.txt` (ReCaVSR needs no extra package).
+- No code change to any node: same output as v0.2.1.
+
 ## v0.2.1 (2026-12-03)
 
 Kandinsky VSR loaders, after a viewer's report: the VAE and latent-upscaler boxes stayed red and their lists would not open.

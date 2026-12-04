@@ -18,13 +18,15 @@ RelayVSR and SeedVR2, the other two in the video comparison, are built into Comf
 
 ## Install
 
+**Needs ComfyUI v0.46.0 or newer.** ReCaVSR uses core attention and comfy-kitchen kernels from late 2026: on an older ComfyUI its two nodes show as missing ("Missing Node Packs") while the others load. Update ComfyUI first.
+
 ```
 cd ComfyUI/custom_nodes
-git clone --branch v0.2.1 https://github.com/JanRTstudio/ComfyUI-JanRT-Upscalers
+git clone --branch v0.2.2 https://github.com/JanRTstudio/ComfyUI-JanRT-Upscalers
 pip install -r ComfyUI-JanRT-Upscalers/requirements.txt
 ```
 
-No git? On this page, **Releases > v0.2.1 > Source code (zip)**, and unzip it into `ComfyUI/custom_nodes`.
+No git? On this page, **Releases > v0.2.2 > Source code (zip)**, and unzip it into `ComfyUI/custom_nodes`.
 
 `requirements.txt` is only for Kandinsky VSR (`loguru`, `omegaconf`, `pydantic`). On the Windows portable build, run it with ComfyUI's own Python, from the `ComfyUI_windows_portable` folder:
 
@@ -34,7 +36,7 @@ python_embeded\python.exe -m pip install -r ComfyUI\custom_nodes\ComfyUI-JanRT-U
 
 Without them, the other nodes still load and the console says what to install. Restart ComfyUI: every node is under **JanRT/upscale**.
 
-**Updating** from an earlier version: `git fetch --tags` and `git checkout v0.2.1` in the pack's folder (or replace the folder with the new zip), run the `pip install` line above again, and restart ComfyUI. Changes per version: `CHANGELOG.md`.
+**Updating** from an earlier version: `git fetch --tags` and `git checkout v0.2.2` in the pack's folder (or replace the folder with the new zip), run the `pip install` line above again, and restart ComfyUI. Changes per version: `CHANGELOG.md`.
 
 ## Weights: image upscalers (download by hand)
 

@@ -28,6 +28,9 @@ try:
         NODE_CLASS_MAPPINGS[_s.node_id] = _n
         NODE_DISPLAY_NAME_MAPPINGS[_s.node_id] = _s.display_name
 except ImportError as e:
-    logging.warning("JanRT Upscalers: ReCaVSR nodes not loaded (%s). Run: pip install -r requirements.txt", e)
+    # ReCaVSR needs no extra package, only a recent ComfyUI: ComfyAttention arrived in v0.38.0, comfy-kitchen's
+    # window_attention (kernels: fast) in v0.46.0. An older ComfyUI shows the two nodes as missing.
+    logging.warning("JanRT Upscalers: ReCaVSR nodes not loaded (%s). They need ComfyUI v0.46.0 or newer: update ComfyUI "
+                    "and restart.", e)
 
 __all__ = ["NODE_CLASS_MAPPINGS", "NODE_DISPLAY_NAME_MAPPINGS"]
