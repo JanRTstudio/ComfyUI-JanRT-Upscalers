@@ -20,11 +20,11 @@ RelayVSR and SeedVR2, the other two in the video comparison, are built into Comf
 
 ```
 cd ComfyUI/custom_nodes
-git clone --branch v0.2.0 https://github.com/JanRTstudio/ComfyUI-JanRT-Upscalers
+git clone --branch v0.2.1 https://github.com/JanRTstudio/ComfyUI-JanRT-Upscalers
 pip install -r ComfyUI-JanRT-Upscalers/requirements.txt
 ```
 
-No git? On this page, **Releases > v0.2.0 > Source code (zip)**, and unzip it into `ComfyUI/custom_nodes`.
+No git? On this page, **Releases > v0.2.1 > Source code (zip)**, and unzip it into `ComfyUI/custom_nodes`.
 
 `requirements.txt` is only for Kandinsky VSR (`loguru`, `omegaconf`, `pydantic`). On the Windows portable build, run it with ComfyUI's own Python, from the `ComfyUI_windows_portable` folder:
 
@@ -33,6 +33,8 @@ python_embeded\python.exe -m pip install -r ComfyUI\custom_nodes\ComfyUI-JanRT-U
 ```
 
 Without them, the other nodes still load and the console says what to install. Restart ComfyUI: every node is under **JanRT/upscale**.
+
+**Updating** from an earlier version: `git fetch --tags` and `git checkout v0.2.1` in the pack's folder (or replace the folder with the new zip), run the `pip install` line above again, and restart ComfyUI. Changes per version: `CHANGELOG.md`.
 
 ## Weights: image upscalers (download by hand)
 
@@ -69,6 +71,16 @@ The 20M lite and multi-step base models also work; their hashes are in `steppe/s
 ### Kandinsky VSR 2.0: `ComfyUI/models/diffusion_models/Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers/`
 
 The whole [Diffusers bundle](https://huggingface.co/kandinskylab/Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers/tree/02a370a0c968e56dfb5522c6fc9a13c5edc8059f) (revision `02a370a`, 17.5 GB), in its own folder layout. The DiT loads in core **Load Diffusion Model**; our two loaders read the VAE and the latent upscaler from the same folder.
+
+Already have the three big files somewhere else? Since v0.2.1 each one also works on its own, under any name, without its `config.json` (the pack carries a copy of the release's configs):
+
+| File | Also found in |
+|---|---|
+| `transformer/diffusion_pytorch_model.safetensors` | `models/diffusion_models/` |
+| `vae/diffusion_pytorch_model.safetensors` | `models/vae/` |
+| `latent_upscaler/diffusion_pytorch_model.safetensors` | `models/latent_upscale_models/` or `models/upscale_models/` |
+
+If a loader's list is still empty, the ComfyUI console says which folders it searched.
 
 | File | Size | SHA-256 |
 |---|---|---|

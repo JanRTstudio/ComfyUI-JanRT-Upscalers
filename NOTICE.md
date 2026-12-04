@@ -22,7 +22,9 @@
   - three optional settings that port the lab's own Python-library fixes into the node (library commit `b15e2aa`): `decode_spatial_splits` and `decode_segment_frames` (decode in strips and short segments; on 16 GB the upstream node runs out of memory), and `staged_residency` (one stage's model on the GPU at a time). Defaults are 4 / 4 / on, which fit a 16 GB card; 1 / 0 / off is the upstream behaviour;
   - the lab's open PR #7 (head `e501bca`): the SR sampling settings attach only to the SR DiT, so the lab's text-to-video `kandinsky6` pack keeps loading beside this one;
   - the model download route and button removed; Hub downloads refused (place the weights by hand);
-  - node ids prefixed `JanRT`.
+  - node ids prefixed `JanRT`;
+  - v0.2.1: the VAE and latent-upscaler loaders also find the weights on their own (`models/vae`, `models/latent_upscale_models`, `models/upscale_models`), recognised by their tensor names and read with a copy of the release's configs; the console names the folders searched when a list is empty; saved names load with either path separator.
+- `kandinsky_vsr/bundle_configs/`: the four small config files of the Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers release (https://huggingface.co/kandinskylab/Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers, revision `02a370a`, MIT), unchanged.
 - Weights are not included (Kandinsky 6.0 VSR 2.0, MIT).
 
 **`recavsr/`**: a copy of ComfyUI-ReCaVSR by Pedro Marinho, https://github.com/PedroMarinhoDev/ComfyUI-ReCaVSR, commit `8317694`, GPL-3.0, with code adapted from ReCaVSR by USTC (https://github.com/kopperx/ReCaVSR, Apache-2.0). Its `LICENSE`, `LICENSE-APACHE` and `NOTICE` are kept in `recavsr/`.

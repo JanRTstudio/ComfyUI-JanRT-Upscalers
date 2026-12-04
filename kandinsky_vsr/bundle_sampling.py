@@ -12,6 +12,9 @@ from pathlib import Path
 
 from .runtime.pipeline.diffusers_bundle import COMPONENT_CONFIG, training_config_from_transformer
 
+# JanRT: the released bundle's small configs (Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers @02a370a), for weights
+# placed without their config.json: vae/, latent_upscaler/, transformer/ and scheduler/.
+BUNDLE_CONFIGS = Path(__file__).parent / "bundle_configs"
 _SETTINGS_ATTRIBUTE = "k6_sr_sampling"
 _START_NOISE_PARAMS = ("lq_noise_scale", "lq_noise_type", "scheduler_scale")
 
@@ -28,15 +31,15 @@ def read_bundle_sampling(transformer_dir):
         ``final_step_size_scale`` and ``num_policy_substeps``.
 
     Raises:
-        FileNotFoundError: If ``config.json`` or the sibling scheduler config is missing.
+        FileNotFoundError: If the sibling scheduler config is missing (a DiT without its own ``config.json``
+            reads the pack's copy of the released configs).
         ValueError: If the scheduler is neither pi-Flow nor flow-matching Euler.
     """
     transformer_dir = Path(transformer_dir)
     if not (transformer_dir / COMPONENT_CONFIG).is_file():
-        raise FileNotFoundError(
-            f"{transformer_dir / COMPONENT_CONFIG} is missing: keep the SR DiT inside its Diffusers bundle "
-            "(transformer/config.json and scheduler/scheduler_config.json beside the weights)."
-        )
+        # JanRT: a DiT outside its bundle reads the pack's copy of the released configs; attach_bundle_sampling
+        # still checks the weights' output head against that copy's pi-Flow grid.
+        transformer_dir = BUNDLE_CONFIGS / "transformer"
     trainer = training_config_from_transformer(transformer_dir).trainer
     settings = {name: trainer.params[name] for name in _START_NOISE_PARAMS}
     if "piflow" in trainer:

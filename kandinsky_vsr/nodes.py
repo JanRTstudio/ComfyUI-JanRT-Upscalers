@@ -8,7 +8,10 @@ latent and decode it, then blend the tiles with a Hann window.
 """
 
 import contextlib
+import json
+import logging
 import os
+import struct
 from pathlib import Path
 
 import comfy.model_management as mm
@@ -20,6 +23,7 @@ import torch.nn.functional as F  # noqa: N812 - PyTorch convention
 import yaml
 
 from . import sampling
+from .bundle_sampling import BUNDLE_CONFIGS
 from .nabla import warmup as warmup_nabla
 from .runtime.core.algo.latent_upscaler import (
     latent_upscaler_for_scale,
@@ -66,10 +70,21 @@ _VAE_SEGMENT_FRAMES = 17
 
 # --- Model files ------------------------------------------------------------
 
+# Folders each loader reads (JanRT v0.2.1). A component inside the Diffusers bundle (weights + config.json) works in any
+# of them; a weights file on its own is recognised by its tensor names and read with the pack's copy of the released
+# config (bundle_configs/). Legacy YAML-sidecar checkpoints stay in the lab's original two folders.
+_LEGACY_FOLDERS = (SR_MODEL_FOLDER, "diffusion_models")
+_VAE_FOLDERS = (SR_MODEL_FOLDER, "diffusion_models", "vae")
+_LU_FOLDERS = (SR_MODEL_FOLDER, "diffusion_models", "latent_upscale_models", "upscale_models")
+_LATENT_CHANNELS = int(DIT_CONFIG["in_visual_dim"])
+_HEADER_LIMIT = 64 * 1024 * 1024
+_headers = {}
+_reported_empty = set()
 
-def _model_files():
+
+def _model_files(folders=_LEGACY_FOLDERS):
     names = set()
-    for folder in (SR_MODEL_FOLDER, "diffusion_models"):
+    for folder in folders:
         try:
             names.update(folder_paths.get_filename_list(folder))
         except (KeyError, OSError):
@@ -77,10 +92,18 @@ def _model_files():
     return sorted(names)
 
 
-def _full_model_path(name):
-    for folder in (SR_MODEL_FOLDER, "diffusion_models"):
-        path = folder_paths.get_full_path(folder, name)
-        if path is not None:
+def _native_name(name):
+    """A saved file name in this system's separators: a workflow saved on Windows loads on Linux and back."""
+    return name.replace("\\", "/").replace("/", os.sep)
+
+
+def _full_model_path(name, folders=_LEGACY_FOLDERS, accept=None):
+    for folder in folders:
+        try:
+            path = folder_paths.get_full_path(folder, _native_name(name))
+        except KeyError:
+            continue
+        if path is not None and (accept is None or accept(Path(path))):
             return Path(path)
     return None
 
@@ -95,15 +118,63 @@ def _diffusers_config(path):
         raise ValueError(f"Expected a JSON object in {path.parent / 'config.json'}") from error
 
 
-def _resolve_model_file(name, kind):
+def _tensor_shapes(path):
+    """Tensor name -> shape from a .safetensors header: reads the header only, cached by size and date."""
+    if path.suffix.lower() != ".safetensors":
+        return {}
+    try:
+        stat = path.stat()
+    except OSError:
+        return {}
+    key = (str(path), stat.st_size, stat.st_mtime_ns)
+    if key not in _headers:
+        shapes = {}
+        try:
+            with path.open("rb") as file:
+                (size,) = struct.unpack("<Q", file.read(8))
+                if 0 < size <= _HEADER_LIMIT:
+                    header = json.loads(file.read(size))
+                    shapes = {name: value.get("shape") for name, value in header.items() if isinstance(value, dict)}
+        except (OSError, ValueError, struct.error):
+            shapes = {}
+        _headers[key] = shapes
+    return _headers[key]
+
+
+def _is_loose_kvae(path):
+    # The released KVAE: encoder stem 3 -> 16 channels (ch 128 x 0.125), decoder stem from the 64 latent channels.
+    shapes = _tensor_shapes(path)
+    encoder = shapes.get("encoder.conv_in.conv.weight") or []
+    decoder = shapes.get("decoder.conv_in.conv.weight") or []
+    return encoder[:2] == [16, 3] and decoder[1:2] == [_LATENT_CHANNELS]
+
+
+def _is_loose_latent_upscaler(path):
+    # The released bank: every upscaler sits under _models.<i>. (older files: _models.<scale>.) and reads 64 channels.
+    return any(
+        name.startswith("_models.") and name.endswith(".input_proj.0.weight") and (shape or [])[1:2] == [_LATENT_CHANNELS]
+        for name, shape in _tensor_shapes(path).items()
+    )
+
+
+def _component_config_dir(path, component, is_loose):
+    """The folder whose config.json describes *path*: its own bundle folder, else the pack's copy for a loose file."""
+    if _diffusers_config(path) is not None:
+        return path.parent
+    return BUNDLE_CONFIGS / component if is_loose(path) else None
+
+
+def _resolve_model_file(name, kind, folders=_LEGACY_FOLDERS, accept=None):
     if not name:
         raise FileNotFoundError(
             f"No Kandinsky6 SR {kind} was selected. Download the Diffusers SR bundle under "
             f"ComfyUI/models/diffusion_models/ (or configure an extra '{SR_MODEL_FOLDER}' model path)."
         )
-    path = _full_model_path(name)
+    path = _full_model_path(name, folders, accept)
     if path is None:
-        raise FileNotFoundError(f"Kandinsky6 SR {kind} {name!r} was not found in ComfyUI model paths.")
+        raise FileNotFoundError(
+            f"Kandinsky6 SR {kind} {name!r} was not found in ComfyUI model paths ({', '.join(folders)})."
+        )
     # Keep file symlinks: the KVAE weights and their .yaml are a same-stem pair.
     return path.absolute()
 
@@ -132,43 +203,67 @@ def _lu_entries_for(checkpoint):
     ]
 
 
+def _is_kvae(path):
+    if path.suffix.lower() not in _KVAE_SUFFIXES:
+        return False
+    try:
+        config = _diffusers_config(path)
+    except (OSError, ValueError):
+        return False
+    if config is not None:
+        return config.get("vae_type") == VAE["name"]
+    return path.with_suffix(".yaml").is_file() or _is_loose_kvae(path)
+
+
+def _is_latent_upscaler(path):
+    if path.suffix.lower() not in _LU_SUFFIXES:
+        return False
+    try:
+        config = _diffusers_config(path)
+    except (OSError, ValueError):
+        return False
+    if config is not None:
+        models = config.get("models")
+        return isinstance(models, list) and any(
+            item.get("target_scale") in ("2x", "4x") for item in models if isinstance(item, dict)
+        )
+    if (path.parent / "config.yaml").is_file() or path.with_suffix(".yaml").is_file():
+        return False  # a DiT directory or a KVAE sidecar pair
+    if any(str(entry.get("target_scale", "4x")) in ("2x", "4x") for entry in _lu_entries_for(path)):
+        return True
+    return _is_loose_latent_upscaler(path)
+
+
+def _searched(folders):
+    paths = []
+    for folder in folders:
+        with contextlib.suppress(KeyError):
+            paths += folder_paths.get_folder_paths(folder)
+    return paths
+
+
+def _list_checkpoints(kind, folders, accept):
+    names = [name for name in _model_files(folders) if _full_model_path(name, folders, accept) is not None]
+    if names:
+        _reported_empty.discard(kind)
+    elif kind not in _reported_empty:
+        # An empty list is a dropdown that won't open: say where we looked, once.
+        _reported_empty.add(kind)
+        logging.warning(
+            "JanRT Upscalers: no Kandinsky VSR %s found. Searched: %s. Put the whole Diffusers bundle in "
+            "models/diffusion_models/, or the single weights file in one of these folders, then press R in ComfyUI.",
+            kind,
+            "; ".join(_searched(folders)),
+        )
+    return names
+
+
 def _list_kvae_checkpoints():
-    names = []
-    for name in _model_files():
-        path = _full_model_path(name)
-        if Path(name).suffix.lower() not in _KVAE_SUFFIXES or path is None:
-            continue
-        try:
-            config = _diffusers_config(path)
-        except (OSError, ValueError):
-            continue
-        if (config and config.get("vae_type") == VAE["name"]) or path.with_suffix(".yaml").is_file():
-            names.append(name)
-    return sorted(names)
+    return _list_checkpoints("VAE", _VAE_FOLDERS, _is_kvae)
 
 
 def _list_latent_upscaler_checkpoints():
-    names = []
-    for name in _model_files():
-        path = _full_model_path(name)
-        if Path(name).suffix.lower() not in _LU_SUFFIXES or path is None:
-            continue
-        try:
-            config = _diffusers_config(path)
-        except (OSError, ValueError):
-            continue
-        if config is not None:
-            models = config.get("models")
-            if isinstance(models, list) and any(
-                item.get("target_scale") in ("2x", "4x") for item in models if isinstance(item, dict)
-            ):
-                names.append(name)
-            continue
-        if (path.parent / "config.yaml").is_file() or path.with_suffix(".yaml").is_file():
-            continue  # a DiT directory or a KVAE sidecar pair
-        if any(str(entry.get("target_scale", "4x")) in ("2x", "4x") for entry in _lu_entries_for(path)):
-            names.append(name)
-    return sorted(names)
+    return _list_checkpoints("latent upscaler", _LU_FOLDERS, _is_latent_upscaler)
 
 
 def _patcher(module, load_device, offload_device):
@@ -214,7 +309,10 @@ class Kandinsky6SRVAELoader:
             "required": {
                 "kvae_checkpoint": (
                     _list_kvae_checkpoints(),
-                    {"tooltip": "SR Diffusers bundle: vae/diffusion_pytorch_model.safetensors with config.json."},
+                    {
+                        "tooltip": "The bundle's vae/diffusion_pytorch_model.safetensors (in models/diffusion_models), "
+                        "or the same file on its own in models/vae."
+                    },
                 ),
             }
         }
@@ -224,15 +322,23 @@ class Kandinsky6SRVAELoader:
     FUNCTION = "load_vae"
     CATEGORY = CATEGORY
 
+    @classmethod
+    def VALIDATE_INPUTS(cls, kvae_checkpoint):  # noqa: N802 - ComfyUI node API
+        # Replaces ComfyUI's list check, so a name saved with the other system's path separators still loads.
+        if _full_model_path(kvae_checkpoint, _VAE_FOLDERS, _is_kvae) is None:
+            return f"Kandinsky VSR VAE {kvae_checkpoint!r} not found in models/diffusion_models, models/vae or models/kandinsky6/sr."
+        return True
+
     def load_vae(self, kvae_checkpoint):
-        path = _resolve_model_file(kvae_checkpoint, "KVAE checkpoint")
+        path = _resolve_model_file(kvae_checkpoint, "KVAE checkpoint", _VAE_FOLDERS, _is_kvae)
         from omegaconf import OmegaConf  # noqa: PLC0415 - imported with the codec
 
-        component = _diffusers_config(path)
-        if component is not None:
+        config_dir = _component_config_dir(path, "vae", _is_loose_kvae)
+        if config_dir is not None:
+            component = read_component_config(config_dir)
             if (component.get("spatial_factor"), component.get("temporal_factor")) != (SPATIAL_FACTOR, TEMPORAL_FACTOR):
                 raise ValueError("KVAE component must use the released spatial/temporal factors (16, 4).")
-            architecture = kvae_architecture(path.parent)
+            architecture = kvae_architecture(config_dir)
             if any(
                 params.get("z_channels") != int(DIT_CONFIG["in_visual_dim"])
                 for params in (architecture.encoder_params, architecture.decoder_params)
@@ -269,8 +375,9 @@ class Kandinsky6LatentUpscalerLoader:
                 "latent_upscaler_checkpoint": (
                     _list_latent_upscaler_checkpoints(),
                     {
-                        "tooltip": "SR Diffusers bundle: latent_upscaler/diffusion_pytorch_model.safetensors "
-                        "with config.json."
+                        "tooltip": "The bundle's latent_upscaler/diffusion_pytorch_model.safetensors (in "
+                        "models/diffusion_models), or the same file on its own in models/latent_upscale_models or "
+                        "models/upscale_models."
                     },
                 ),
                 "target_scale": (
@@ -288,13 +395,25 @@ class Kandinsky6LatentUpscalerLoader:
     FUNCTION = "load_latent_upscaler"
     CATEGORY = CATEGORY
 
+    @classmethod
+    def VALIDATE_INPUTS(cls, latent_upscaler_checkpoint):  # noqa: N802 - ComfyUI node API
+        # Replaces ComfyUI's list check, so a name saved with the other system's path separators still loads.
+        if _full_model_path(latent_upscaler_checkpoint, _LU_FOLDERS, _is_latent_upscaler) is None:
+            return (
+                f"Kandinsky VSR latent upscaler {latent_upscaler_checkpoint!r} not found in models/diffusion_models, "
+                "models/latent_upscale_models, models/upscale_models or models/kandinsky6/sr."
+            )
+        return True
+
     def load_latent_upscaler(self, latent_upscaler_checkpoint, target_scale="2x"):
         from omegaconf import OmegaConf  # noqa: PLC0415 - imported with the codec
 
-        path = _resolve_model_file(latent_upscaler_checkpoint, "latent-upscaler checkpoint")
-        component = _diffusers_config(path)
-        if component is not None:
-            bank = lu_bank_conf_from_component(path.parent)
+        path = _resolve_model_file(
+            latent_upscaler_checkpoint, "latent-upscaler checkpoint", _LU_FOLDERS, _is_latent_upscaler
+        )
+        config_dir = _component_config_dir(path, "latent_upscaler", _is_loose_latent_upscaler)
+        if config_dir is not None:
+            bank = lu_bank_conf_from_component(config_dir, weights=path)
             entries = [entry for entry in bank.latent_upscaler.models if entry.target_scale == target_scale]
         else:
             entries = [entry for entry in _lu_entries_for(path) if str(entry.get("target_scale", "4x")) in ("2x", "4x")]

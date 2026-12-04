@@ -1,6 +1,269 @@
+--- /dev/null
++++ b/kandinsky_vsr/bundle_configs/latent_upscaler/config.json
+@@ -0,0 +1,86 @@
++{
++  "models": [
++    {
++      "model": {
++        "architecture": "multi_scale",
++        "bare_stem": true,
++        "bottleneck_channels": null,
++        "depthwise": false,
++        "dims": 3,
++        "enable_x2_entry": false,
++        "expand_ratio": 1,
++        "gradient_checkpointing": false,
++        "grn": false,
++        "hidden_channels": 2048,
++        "in_channels": 64,
++        "input_skip": false,
++        "kernel_size": 3,
++        "layer_scale_init": null,
++        "loss_weight_2x": 0.0,
++        "loss_weight_4x": 1.0,
++        "modulated_norm": true,
++        "modulated_output_proj": true,
++        "num_mid_blocks": 3,
++        "num_post_blocks": 3,
++        "num_pre_blocks": 5,
++        "stage_channels": [
++          2048,
++          1024,
++          512
++        ],
++        "stochastic_depth_rate": 0.0,
++        "temporal_mix": false,
++        "temporal_padding": "replicate",
++        "upsample_mode": "pxs_v2",
++        "upsample_padding_mode": "zeros",
++        "upscale_factor": 4
++      },
++      "target_scale": "4x"
++    },
++    {
++      "model": {
++        "architecture": "multi_scale",
++        "bare_stem": true,
++        "bottleneck_channels": null,
++        "depthwise": false,
++        "dims": 3,
++        "enable_x2_entry": true,
++        "expand_ratio": 1,
++        "gradient_checkpointing": false,
++        "grn": false,
++        "hidden_channels": 2048,
++        "in_channels": 64,
++        "input_skip": false,
++        "kernel_size": 3,
++        "layer_scale_init": null,
++        "loss_weight_2x": 0.0,
++        "loss_weight_4x": 1.0,
++        "modulated_norm": true,
++        "modulated_output_proj": true,
++        "num_mid_blocks": 3,
++        "num_post_blocks": 3,
++        "num_pre_blocks": 5,
++        "stage_channels": [
++          2048,
++          1024,
++          512
++        ],
++        "stochastic_depth_rate": 0.0,
++        "temporal_mix": false,
++        "temporal_padding": "replicate",
++        "upsample_mode": "pxs_v2",
++        "upsample_padding_mode": "zeros",
++        "upscale_factor": 4,
++        "x2_adapter_blocks": 2,
++        "x2_adapter_sources": [
++          0,
++          4
++        ],
++        "x2_finisher": "pxs_residual",
++        "x2_tail_mode": "private_full"
++      },
++      "target_scale": "2x"
++    }
++  ],
++  "scaling_factor": 0.910344004631042
++}
+--- /dev/null
++++ b/kandinsky_vsr/bundle_configs/scheduler/scheduler_config.json
+@@ -0,0 +1,11 @@
++{
++  "_class_name": "PiflowScheduler",
++  "_diffusers_version": "0.41.0.dev0",
++  "eps": 1e-06,
++  "final_step_size_scale": 0.5,
++  "n_grid": 10,
++  "nfe": 2,
++  "num_policy_substeps": 128,
++  "num_train_timesteps": 1000,
++  "shift": 5.0
++}
+--- /dev/null
++++ b/kandinsky_vsr/bundle_configs/transformer/config.json
+@@ -0,0 +1,69 @@
++{
++  "attention_params": {
++    "1024": {
++      "causal": false,
++      "chunk": false,
++      "glob": false,
++      "local": false,
++      "type": "flash",
++      "window": 3
++    },
++    "512": {
++      "P": 0.8,
++      "P_warmup_start": 0.95,
++      "P_warmup_steps": 0,
++      "add_sta": true,
++      "causal": false,
++      "chunk": false,
++      "glob": false,
++      "local": false,
++      "method": "topcdf",
++      "type": "nabla",
++      "wH": 7,
++      "wT": 11,
++      "wW": 7,
++      "window": 3
++    }
++  },
++  "attribute_overrides": {},
++  "axes_dims": [
++    16,
++    24,
++    24
++  ],
++  "ff_dim": 7168,
++  "in_text_dim": 3584,
++  "in_text_dim2": 768,
++  "in_visual_dim": 64,
++  "instruct_type": "hybrid_anchor",
++  "model_dim": 1792,
++  "num_text_blocks": 2,
++  "num_visual_blocks": 32,
++  "out_visual_dim": 640,
++  "patch_size": [
++    1,
++    1,
++    1
++  ],
++  "sr_params": {
++    "cap_noise_timestep": false,
++    "fps": 24,
++    "lq_channel_noise_scale": 0.0,
++    "lq_noise_scale": 0.7,
++    "lq_noise_type": "ddpm",
++    "scale_factor": {
++      "512": [
++        1.0,
++        2.0,
++        2.0
++      ]
++    },
++    "scheduler_scale": 5.0,
++    "visual_size": [
++      512
++    ]
++  },
++  "time_dim": 512,
++  "use_text": false,
++  "visual_cond": true
++}
+--- /dev/null
++++ b/kandinsky_vsr/bundle_configs/vae/config.json
+@@ -0,0 +1,34 @@
++{
++  "scaling_factor": 0.910344004631042,
++  "spatial_factor": 16,
++  "temporal_factor": 4,
++  "vae_type": "video-kvae",
++  "in_channels": 3,
++  "out_channels": 3,
++  "z_channels": 64,
++  "ch": 128,
++  "ch_mult": [
++    0.125,
++    1,
++    2,
++    4,
++    8
++  ],
++  "decoder_ch": 256,
++  "decoder_ch_mult": [
++    0.0625,
++    1,
++    2,
++    4,
++    8
++  ],
++  "num_res_blocks": 2,
++  "resolution": 0,
++  "padding_mode": "zeros",
++  "temporal_compress_times": 4,
++  "temporal_compress_start_level": 1,
++  "norm_type": "rms_norm",
++  "double_z": true,
++  "downsample_version": 2,
++  "fix_pxs": true
++}--- a/comfyui/kandinsky6_vsr/bundle_sampling.py
++++ b/kandinsky_vsr/bundle_sampling.py
+@@ -12,6 +12,9 @@
+ 
+ from .runtime.pipeline.diffusers_bundle import COMPONENT_CONFIG, training_config_from_transformer
+ 
++# JanRT: the released bundle's small configs (Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers @02a370a), for weights
++# placed without their config.json: vae/, latent_upscaler/, transformer/ and scheduler/.
++BUNDLE_CONFIGS = Path(__file__).parent / "bundle_configs"
+ _SETTINGS_ATTRIBUTE = "k6_sr_sampling"
+ _START_NOISE_PARAMS = ("lq_noise_scale", "lq_noise_type", "scheduler_scale")
+ 
+@@ -28,15 +31,15 @@
+         ``final_step_size_scale`` and ``num_policy_substeps``.
+ 
+     Raises:
+-        FileNotFoundError: If ``config.json`` or the sibling scheduler config is missing.
++        FileNotFoundError: If the sibling scheduler config is missing (a DiT without its own ``config.json``
++            reads the pack's copy of the released configs).
+         ValueError: If the scheduler is neither pi-Flow nor flow-matching Euler.
+     """
+     transformer_dir = Path(transformer_dir)
+     if not (transformer_dir / COMPONENT_CONFIG).is_file():
+-        raise FileNotFoundError(
+-            f"{transformer_dir / COMPONENT_CONFIG} is missing: keep the SR DiT inside its Diffusers bundle "
+-            "(transformer/config.json and scheduler/scheduler_config.json beside the weights)."
+-        )
++        # JanRT: a DiT outside its bundle reads the pack's copy of the released configs; attach_bundle_sampling
++        # still checks the weights' output head against that copy's pi-Flow grid.
++        transformer_dir = BUNDLE_CONFIGS / "transformer"
+     trainer = training_config_from_transformer(transformer_dir).trainer
+     settings = {name: trainer.params[name] for name in _START_NOISE_PARAMS}
+     if "piflow" in trainer:
 --- a/comfyui/kandinsky6_vsr/nodes.py
 +++ b/kandinsky_vsr/nodes.py
-@@ -27,7 +27,7 @@
+@@ -8,7 +8,10 @@
+ """
+ 
+ import contextlib
++import json
++import logging
+ import os
++import struct
+ from pathlib import Path
+ 
+ import comfy.model_management as mm
+@@ -20,6 +23,7 @@
+ import yaml
+ 
+ from . import sampling
++from .bundle_sampling import BUNDLE_CONFIGS
+ from .nabla import warmup as warmup_nabla
+ from .runtime.core.algo.latent_upscaler import (
+     latent_upscaler_for_scale,
+@@ -27,7 +31,7 @@
      run_latent_upscaler,
  )
  from .runtime.core.algo.tiling_utils import TileGrid, extract_all_tiles, stitch_tiles_hanning
@@ -9,7 +272,7 @@
  from .runtime.core.components.video_kvae.cached_model import CachedCausalVAE
  from .runtime.pipeline.diffusers_bundle import (
      COMPONENT_WEIGHTS,
-@@ -46,7 +46,7 @@
+@@ -46,7 +50,7 @@
  SR_MODEL_FOLDER = "kandinsky6_sr"
  folder_paths.add_model_folder_path(SR_MODEL_FOLDER, SR_MODEL_DIR)
  
@@ -18,7 +281,305 @@
  SPATIAL_FACTOR = int(VAE["spatial_factor"])
  TEMPORAL_FACTOR = int(VAE["temporal_factor"])
  VISUAL_SIZE = int(SR_COMMON["visual_size"])
-@@ -360,14 +360,87 @@
+@@ -66,10 +70,21 @@
+ 
+ # --- Model files ------------------------------------------------------------
+ 
+-
+-def _model_files():
++# Folders each loader reads (JanRT v0.2.1). A component inside the Diffusers bundle (weights + config.json) works in any
++# of them; a weights file on its own is recognised by its tensor names and read with the pack's copy of the released
++# config (bundle_configs/). Legacy YAML-sidecar checkpoints stay in the lab's original two folders.
++_LEGACY_FOLDERS = (SR_MODEL_FOLDER, "diffusion_models")
++_VAE_FOLDERS = (SR_MODEL_FOLDER, "diffusion_models", "vae")
++_LU_FOLDERS = (SR_MODEL_FOLDER, "diffusion_models", "latent_upscale_models", "upscale_models")
++_LATENT_CHANNELS = int(DIT_CONFIG["in_visual_dim"])
++_HEADER_LIMIT = 64 * 1024 * 1024
++_headers = {}
++_reported_empty = set()
++
++
++def _model_files(folders=_LEGACY_FOLDERS):
+     names = set()
+-    for folder in (SR_MODEL_FOLDER, "diffusion_models"):
++    for folder in folders:
+         try:
+             names.update(folder_paths.get_filename_list(folder))
+         except (KeyError, OSError):
+@@ -77,10 +92,18 @@
+     return sorted(names)
+ 
+ 
+-def _full_model_path(name):
+-    for folder in (SR_MODEL_FOLDER, "diffusion_models"):
+-        path = folder_paths.get_full_path(folder, name)
+-        if path is not None:
++def _native_name(name):
++    """A saved file name in this system's separators: a workflow saved on Windows loads on Linux and back."""
++    return name.replace("\\", "/").replace("/", os.sep)
++
++
++def _full_model_path(name, folders=_LEGACY_FOLDERS, accept=None):
++    for folder in folders:
++        try:
++            path = folder_paths.get_full_path(folder, _native_name(name))
++        except KeyError:
++            continue
++        if path is not None and (accept is None or accept(Path(path))):
+             return Path(path)
+     return None
+ 
+@@ -95,15 +118,63 @@
+         raise ValueError(f"Expected a JSON object in {path.parent / 'config.json'}") from error
+ 
+ 
+-def _resolve_model_file(name, kind):
++def _tensor_shapes(path):
++    """Tensor name -> shape from a .safetensors header: reads the header only, cached by size and date."""
++    if path.suffix.lower() != ".safetensors":
++        return {}
++    try:
++        stat = path.stat()
++    except OSError:
++        return {}
++    key = (str(path), stat.st_size, stat.st_mtime_ns)
++    if key not in _headers:
++        shapes = {}
++        try:
++            with path.open("rb") as file:
++                (size,) = struct.unpack("<Q", file.read(8))
++                if 0 < size <= _HEADER_LIMIT:
++                    header = json.loads(file.read(size))
++                    shapes = {name: value.get("shape") for name, value in header.items() if isinstance(value, dict)}
++        except (OSError, ValueError, struct.error):
++            shapes = {}
++        _headers[key] = shapes
++    return _headers[key]
++
++
++def _is_loose_kvae(path):
++    # The released KVAE: encoder stem 3 -> 16 channels (ch 128 x 0.125), decoder stem from the 64 latent channels.
++    shapes = _tensor_shapes(path)
++    encoder = shapes.get("encoder.conv_in.conv.weight") or []
++    decoder = shapes.get("decoder.conv_in.conv.weight") or []
++    return encoder[:2] == [16, 3] and decoder[1:2] == [_LATENT_CHANNELS]
++
++
++def _is_loose_latent_upscaler(path):
++    # The released bank: every upscaler sits under _models.<i>. (older files: _models.<scale>.) and reads 64 channels.
++    return any(
++        name.startswith("_models.") and name.endswith(".input_proj.0.weight") and (shape or [])[1:2] == [_LATENT_CHANNELS]
++        for name, shape in _tensor_shapes(path).items()
++    )
++
++
++def _component_config_dir(path, component, is_loose):
++    """The folder whose config.json describes *path*: its own bundle folder, else the pack's copy for a loose file."""
++    if _diffusers_config(path) is not None:
++        return path.parent
++    return BUNDLE_CONFIGS / component if is_loose(path) else None
++
++
++def _resolve_model_file(name, kind, folders=_LEGACY_FOLDERS, accept=None):
+     if not name:
+         raise FileNotFoundError(
+             f"No Kandinsky6 SR {kind} was selected. Download the Diffusers SR bundle under "
+             f"ComfyUI/models/diffusion_models/ (or configure an extra '{SR_MODEL_FOLDER}' model path)."
+         )
+-    path = _full_model_path(name)
++    path = _full_model_path(name, folders, accept)
+     if path is None:
+-        raise FileNotFoundError(f"Kandinsky6 SR {kind} {name!r} was not found in ComfyUI model paths.")
++        raise FileNotFoundError(
++            f"Kandinsky6 SR {kind} {name!r} was not found in ComfyUI model paths ({', '.join(folders)})."
++        )
+     # Keep file symlinks: the KVAE weights and their .yaml are a same-stem pair.
+     return path.absolute()
+ 
+@@ -132,43 +203,67 @@
+     ]
+ 
+ 
++def _is_kvae(path):
++    if path.suffix.lower() not in _KVAE_SUFFIXES:
++        return False
++    try:
++        config = _diffusers_config(path)
++    except (OSError, ValueError):
++        return False
++    if config is not None:
++        return config.get("vae_type") == VAE["name"]
++    return path.with_suffix(".yaml").is_file() or _is_loose_kvae(path)
++
++
++def _is_latent_upscaler(path):
++    if path.suffix.lower() not in _LU_SUFFIXES:
++        return False
++    try:
++        config = _diffusers_config(path)
++    except (OSError, ValueError):
++        return False
++    if config is not None:
++        models = config.get("models")
++        return isinstance(models, list) and any(
++            item.get("target_scale") in ("2x", "4x") for item in models if isinstance(item, dict)
++        )
++    if (path.parent / "config.yaml").is_file() or path.with_suffix(".yaml").is_file():
++        return False  # a DiT directory or a KVAE sidecar pair
++    if any(str(entry.get("target_scale", "4x")) in ("2x", "4x") for entry in _lu_entries_for(path)):
++        return True
++    return _is_loose_latent_upscaler(path)
++
++
++def _searched(folders):
++    paths = []
++    for folder in folders:
++        with contextlib.suppress(KeyError):
++            paths += folder_paths.get_folder_paths(folder)
++    return paths
++
++
++def _list_checkpoints(kind, folders, accept):
++    names = [name for name in _model_files(folders) if _full_model_path(name, folders, accept) is not None]
++    if names:
++        _reported_empty.discard(kind)
++    elif kind not in _reported_empty:
++        # An empty list is a dropdown that won't open: say where we looked, once.
++        _reported_empty.add(kind)
++        logging.warning(
++            "JanRT Upscalers: no Kandinsky VSR %s found. Searched: %s. Put the whole Diffusers bundle in "
++            "models/diffusion_models/, or the single weights file in one of these folders, then press R in ComfyUI.",
++            kind,
++            "; ".join(_searched(folders)),
++        )
++    return names
++
++
+ def _list_kvae_checkpoints():
+-    names = []
+-    for name in _model_files():
+-        path = _full_model_path(name)
+-        if Path(name).suffix.lower() not in _KVAE_SUFFIXES or path is None:
+-            continue
+-        try:
+-            config = _diffusers_config(path)
+-        except (OSError, ValueError):
+-            continue
+-        if (config and config.get("vae_type") == VAE["name"]) or path.with_suffix(".yaml").is_file():
+-            names.append(name)
+-    return sorted(names)
++    return _list_checkpoints("VAE", _VAE_FOLDERS, _is_kvae)
+ 
+ 
+ def _list_latent_upscaler_checkpoints():
+-    names = []
+-    for name in _model_files():
+-        path = _full_model_path(name)
+-        if Path(name).suffix.lower() not in _LU_SUFFIXES or path is None:
+-            continue
+-        try:
+-            config = _diffusers_config(path)
+-        except (OSError, ValueError):
+-            continue
+-        if config is not None:
+-            models = config.get("models")
+-            if isinstance(models, list) and any(
+-                item.get("target_scale") in ("2x", "4x") for item in models if isinstance(item, dict)
+-            ):
+-                names.append(name)
+-            continue
+-        if (path.parent / "config.yaml").is_file() or path.with_suffix(".yaml").is_file():
+-            continue  # a DiT directory or a KVAE sidecar pair
+-        if any(str(entry.get("target_scale", "4x")) in ("2x", "4x") for entry in _lu_entries_for(path)):
+-            names.append(name)
+-    return sorted(names)
++    return _list_checkpoints("latent upscaler", _LU_FOLDERS, _is_latent_upscaler)
+ 
+ 
+ def _patcher(module, load_device, offload_device):
+@@ -214,7 +309,10 @@
+             "required": {
+                 "kvae_checkpoint": (
+                     _list_kvae_checkpoints(),
+-                    {"tooltip": "SR Diffusers bundle: vae/diffusion_pytorch_model.safetensors with config.json."},
++                    {
++                        "tooltip": "The bundle's vae/diffusion_pytorch_model.safetensors (in models/diffusion_models), "
++                        "or the same file on its own in models/vae."
++                    },
+                 ),
+             }
+         }
+@@ -224,15 +322,23 @@
+     FUNCTION = "load_vae"
+     CATEGORY = CATEGORY
+ 
++    @classmethod
++    def VALIDATE_INPUTS(cls, kvae_checkpoint):  # noqa: N802 - ComfyUI node API
++        # Replaces ComfyUI's list check, so a name saved with the other system's path separators still loads.
++        if _full_model_path(kvae_checkpoint, _VAE_FOLDERS, _is_kvae) is None:
++            return f"Kandinsky VSR VAE {kvae_checkpoint!r} not found in models/diffusion_models, models/vae or models/kandinsky6/sr."
++        return True
++
+     def load_vae(self, kvae_checkpoint):
+-        path = _resolve_model_file(kvae_checkpoint, "KVAE checkpoint")
++        path = _resolve_model_file(kvae_checkpoint, "KVAE checkpoint", _VAE_FOLDERS, _is_kvae)
+         from omegaconf import OmegaConf  # noqa: PLC0415 - imported with the codec
+ 
+-        component = _diffusers_config(path)
+-        if component is not None:
++        config_dir = _component_config_dir(path, "vae", _is_loose_kvae)
++        if config_dir is not None:
++            component = read_component_config(config_dir)
+             if (component.get("spatial_factor"), component.get("temporal_factor")) != (SPATIAL_FACTOR, TEMPORAL_FACTOR):
+                 raise ValueError("KVAE component must use the released spatial/temporal factors (16, 4).")
+-            architecture = kvae_architecture(path.parent)
++            architecture = kvae_architecture(config_dir)
+             if any(
+                 params.get("z_channels") != int(DIT_CONFIG["in_visual_dim"])
+                 for params in (architecture.encoder_params, architecture.decoder_params)
+@@ -269,8 +375,9 @@
+                 "latent_upscaler_checkpoint": (
+                     _list_latent_upscaler_checkpoints(),
+                     {
+-                        "tooltip": "SR Diffusers bundle: latent_upscaler/diffusion_pytorch_model.safetensors "
+-                        "with config.json."
++                        "tooltip": "The bundle's latent_upscaler/diffusion_pytorch_model.safetensors (in "
++                        "models/diffusion_models), or the same file on its own in models/latent_upscale_models or "
++                        "models/upscale_models."
+                     },
+                 ),
+                 "target_scale": (
+@@ -288,13 +395,25 @@
+     FUNCTION = "load_latent_upscaler"
+     CATEGORY = CATEGORY
+ 
++    @classmethod
++    def VALIDATE_INPUTS(cls, latent_upscaler_checkpoint):  # noqa: N802 - ComfyUI node API
++        # Replaces ComfyUI's list check, so a name saved with the other system's path separators still loads.
++        if _full_model_path(latent_upscaler_checkpoint, _LU_FOLDERS, _is_latent_upscaler) is None:
++            return (
++                f"Kandinsky VSR latent upscaler {latent_upscaler_checkpoint!r} not found in models/diffusion_models, "
++                "models/latent_upscale_models, models/upscale_models or models/kandinsky6/sr."
++            )
++        return True
++
+     def load_latent_upscaler(self, latent_upscaler_checkpoint, target_scale="2x"):
+         from omegaconf import OmegaConf  # noqa: PLC0415 - imported with the codec
+ 
+-        path = _resolve_model_file(latent_upscaler_checkpoint, "latent-upscaler checkpoint")
+-        component = _diffusers_config(path)
+-        if component is not None:
+-            bank = lu_bank_conf_from_component(path.parent)
++        path = _resolve_model_file(
++            latent_upscaler_checkpoint, "latent-upscaler checkpoint", _LU_FOLDERS, _is_latent_upscaler
++        )
++        config_dir = _component_config_dir(path, "latent_upscaler", _is_loose_latent_upscaler)
++        if config_dir is not None:
++            bank = lu_bank_conf_from_component(config_dir, weights=path)
+             entries = [entry for entry in bank.latent_upscaler.models if entry.target_scale == target_scale]
+         else:
+             entries = [entry for entry in _lu_entries_for(path) if str(entry.get("target_scale", "4x")) in ("2x", "4x")]
+@@ -360,13 +479,86 @@
      }
  
  
@@ -86,7 +647,7 @@
          self.sr_model, self.sr_vae, self.upscaler = sr_model, sr_vae, upscaler
          self.memory, self.progress = memory, progress
          self.device = sr_model.load_device
- 
++
 +    def _release(self, *patchers):
 +        """JanRT patch: the lab library's staged residency (offload.use per stage, commit b15e2aa).
 +        Dynamic VRAM never unloads one dynamic model for another, so the VAE, latent upscaler and DiT
@@ -103,11 +664,10 @@
 +                gone = True
 +        if gone:
 +            mm.soft_empty_cache()
-+
+ 
      def _load(self, patcher, stage):
          mm.load_models_gpu([patcher], memory_required=self.memory[stage])
- 
-@@ -410,8 +483,25 @@
+@@ -410,8 +602,25 @@
          with _autocast(self.device):
              latents = latent.reshape(batch, -1, *latent.shape[1:]) / self.sr_vae.scaling_factor
              latents = latents.permute(0, 4, 1, 2, 3)
@@ -135,7 +695,7 @@
  
      def tiles(self, tile_inputs, prepare, *, seed, num_steps, tiles_batch_size):
          """Canonical ``_run_tile_batches``: the seed advances once per tile."""
-@@ -429,7 +519,9 @@
+@@ -429,7 +638,9 @@
          for start in range(0, len(tile_inputs), tiles_batch_size):
              mm.throw_exception_if_processing_interrupted()
              chunk = tile_inputs[start : start + tiles_batch_size]
@@ -145,7 +705,7 @@
              initial = sampling.degraded_start(
                  lq_latent,
                  seed=seed + start,
-@@ -437,6 +529,7 @@
+@@ -437,6 +648,7 @@
                  noise_type=str(settings["lq_noise_type"]),
              )
              latent = sampling.sample(self.sr_model, initial, len(chunk), num_steps, self.progress, self.memory["dit"])
@@ -153,7 +713,7 @@
              outputs.extend(sample.float().cpu() for sample in self.decode(latent, len(chunk)))
          return outputs
  
-@@ -503,6 +596,22 @@
+@@ -503,6 +715,22 @@
                      {"tooltip": "Weights matching the scale (x2 for 2x and 2.25x). Omit for the pixel route."},
                  ),
                  "audio": ("AUDIO",),
@@ -176,7 +736,7 @@
                  "use_nabla": (
                      "BOOLEAN",
                      {
-@@ -540,6 +649,9 @@
+@@ -540,6 +768,9 @@
          latent_upscaler=None,
          audio=None,
          use_nabla=False,
@@ -186,7 +746,7 @@
      ):
          if scale not in _SCALES:
              raise ValueError(f"Unknown SR scale {scale!r}.")
-@@ -563,7 +675,8 @@
+@@ -563,7 +794,8 @@
          frames, _, height, width = video.shape
          memory = _memory_required(frames, (height, width), tiles_batch_size)
          bar = comfy.utils.ProgressBar(1)
@@ -196,7 +756,7 @@
  
          if upscaler is not None:
              padding = source_padding(
-@@ -603,12 +716,12 @@
+@@ -603,12 +835,12 @@
  
  
  NODE_CLASS_MAPPINGS = {
@@ -238,6 +798,35 @@
              attach_bundle_sampling(model, unet_path)
          return model
  
+--- a/comfyui/kandinsky6_vsr/runtime/pipeline/diffusers_bundle.py
++++ b/kandinsky_vsr/runtime/pipeline/diffusers_bundle.py
+@@ -254,7 +254,7 @@
+     return f"_models.{indices[target_scale]}."
+ 
+ 
+-def lu_bank_conf_from_component(lu_dir: Path) -> DictConfig:
++def lu_bank_conf_from_component(lu_dir: Path, weights: Path | None = None) -> DictConfig:
+     """Build the latent-upscaler bank conf from the bundle's ``latent_upscaler`` component.
+ 
+     Every upscaler of the bank lives in the one weights file, under its
+@@ -263,6 +263,8 @@
+ 
+     Args:
+         lu_dir: The bundle's ``latent_upscaler`` component directory.
++        weights: The weights file, when it is not ``lu_dir``'s own (JanRT: a loose file read with the pack's
++            copy of the released config).
+ 
+     Returns:
+         A conf in the bank-YAML layout (``latent_upscaler.models``).
+@@ -274,7 +276,7 @@
+     if "models" not in config:
+         msg = f"{lu_dir} is not a latent-upscaler bank component: its config.json has no models list"
+         raise ValueError(msg)
+-    weights = str(lu_dir / COMPONENT_WEIGHTS)
++    weights = str(weights or lu_dir / COMPONENT_WEIGHTS)
+     keys = ()
+     if Path(weights).is_file():
+         # Inspect only names in the header, never materialize the model tensors.
 --- a/comfyui/kandinsky6_vsr/runtime/pipeline/hub.py
 +++ b/kandinsky_vsr/runtime/pipeline/hub.py
 @@ -25,7 +25,6 @@
