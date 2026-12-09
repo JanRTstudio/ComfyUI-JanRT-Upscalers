@@ -4,6 +4,9 @@ Per image, as the official pipeline (kandinsky_image_sr/pipeline.py): cut 1024/f
 them to 1024 px, encode with the FLUX.1 VAE (latents x 0.3611, no shift), one transformer call per tile,
 corrected = lq - t * v, decode, blend the tiles with boundary-aware Hanning windows.
 Done in three passes (encode all, transformer all, decode all) so each model is loaded once.
+
+v0.2.3: the model is a core MODEL. Core Load Diffusion Model reads it from models/diffusion_models (pick any of the
+three shards, or a one-file transformer; register.py); our loader also finds it in models/kandinsky_sr.
 """
 
 import logging
@@ -14,17 +17,17 @@ import torch
 import torch.nn.functional as F
 
 import comfy.model_management as mm
-import comfy.model_patcher
-import comfy.ops
+import comfy.sd
 import comfy.utils
 import folder_paths
 
 from . import weights
-from .model import KandinskyImageSR
+from .register import is_imagesr
 from .tiling import boundary_aware_window, pad_to_min_tile, tile_positions
 
 log = logging.getLogger("JanRT.KandinskySR")
 FOLDER = "kandinsky_sr"
+SEARCH = (FOLDER, "diffusion_models")
 CATEGORY = "JanRT/upscale"
 # creativity 0..8 -> one_step_t, from the official pipeline (CREATIVITY_TIMESTEPS); level 4 = the release default
 CREATIVITY_T = {
@@ -33,10 +36,10 @@ CREATIVITY_T = {
 }
 FLUX1_VAE_SCALING = 0.3611
 FP8 = {"bf16 (as released)": None, "fp8_e4m3fn": torch.float8_e4m3fn}
-FP8_WEIGHTS = ("self_attention.to_query.weight", "self_attention.to_key.weight", "self_attention.to_value.weight",
-               "self_attention.out_layer.weight", "feed_forward.in_layer.weight", "feed_forward.out_layer.weight")
 VAE_CHUNK = 8
 ACTIVATION_BYTES_PER_TILE = 768 * 1024 ** 2
+EMPTY = "(no Kandinsky ImageSR 2.0 found: see the console)"
+_reported_empty = set()
 
 
 def register_folder():
@@ -44,50 +47,84 @@ def register_folder():
         folder_paths.folder_names_and_paths[FOLDER] = ([os.path.join(folder_paths.models_dir, FOLDER)], set())
 
 
-def release_folders():
-    """Folders under models/kandinsky_sr that hold the official release (transformer/ shards + config)."""
+def _roots():
     register_folder()
-    found = {}
-    for root in folder_paths.get_folder_paths(FOLDER):
-        if not os.path.isdir(root):
+    roots = []
+    for folder in SEARCH:
+        try:
+            roots += [p for p in folder_paths.get_folder_paths(folder) if p not in roots]
+        except KeyError:
             continue
-        for name in sorted(os.listdir(root)):
-            path = os.path.join(root, name)
-            if os.path.isdir(path) and weights.is_release_folder(path) and name not in found:
-                found[name] = path
+    return roots
+
+
+def _shard_releases(root, depth=3):
+    """Folders under ``root`` (root included) holding the three released shards, flat or in transformer/."""
+    found, stack = [], [(root, 0)]
+    while stack:
+        path, level = stack.pop()
+        folder = weights.shard_folder(path)
+        if folder is not None:
+            # name a release by the folder above transformer/, as downloaded from Hugging Face
+            found.append(os.path.dirname(path) if folder == path and os.path.basename(path) == "transformer" else path)
+            continue
+        if level < depth:
+            try:
+                entries = sorted(os.listdir(path), reverse=True)
+            except OSError:
+                continue
+            stack += [(os.path.join(path, e), level + 1) for e in entries if os.path.isdir(os.path.join(path, e))]
     return found
 
 
-class KandinskySR:
-    def __init__(self, patcher, model):
-        self.patcher = patcher
-        self.model = model
+def sources():
+    """Name in the list -> ("shards", folder) or ("file", path): the released shards and one-file transformers in
+    models/kandinsky_sr and models/diffusion_models (every path ComfyUI has for them, extra_model_paths included)."""
+    found = {}
+    for root in _roots():
+        if not os.path.isdir(root):
+            continue
+        for release in _shard_releases(root):
+            name = os.path.relpath(release, root).replace(os.sep, "/")
+            name = os.path.basename(root) if name == "." else name
+            found.setdefault(name, ("shards", weights.shard_folder(release)))
+    for folder in SEARCH:
+        try:
+            names = folder_paths.get_filename_list(folder)
+        except KeyError:
+            continue
+        for name in names:
+            path = folder_paths.get_full_path(folder, name)
+            if path and weights.is_single_file(path):
+                found.setdefault(name.replace(os.sep, "/"), ("file", path))
+    if found:
+        _reported_empty.clear()
+    elif not _reported_empty:
+        # An empty list is a dropdown that won't open: say where we looked, once.
+        _reported_empty.add(True)
+        log.warning("JanRT Upscalers: no Kandinsky ImageSR 2.0 found. Searched: %s. Put the three transformer/ files of "
+                    "kandinskylab/Kandinsky-ImageSR-2.0 in models/diffusion_models (or models/kandinsky_sr), then press "
+                    "R in ComfyUI.", "; ".join(_roots()))
+    return found
 
 
-def load(folder, verify_mode, weight_dtype):
-    weights.verify(folder, verify_mode)
-    config = weights.load_config(folder)
-    sd = weights.load_state_dict(folder)
-    device = mm.get_torch_device()
-    bf16 = device.type == "cuda" and mm.should_use_bf16(device)
-    if bf16:
-        # the release keeps modulation in fp32 but runs it under bf16 autocast, which rounds it to bf16 on every call
-        sd = {k: v.to(torch.bfloat16) if "modulation.out_layer." in k else v for k, v in sd.items()}
-    if FP8[weight_dtype] is not None:
-        sd = {k: v.to(FP8[weight_dtype]) if k.endswith(FP8_WEIGHTS) else v for k, v in sd.items()}
-    model = KandinskyImageSR(config, comfy.ops.manual_cast, device="meta", dtype=torch.bfloat16)
-    missing, unexpected = model.load_state_dict(sd, strict=False, assign=True)
-    missing = [k for k in missing if "comfy_attention" not in k]
-    if missing or unexpected:
-        raise ValueError(f"weights do not match the model: missing {missing[:5]}, unexpected {unexpected[:5]}")
-    model.eval().requires_grad_(False)
-    patcher = comfy.model_patcher.ModelPatcher(model, load_device=device, offload_device=mm.unet_offload_device())
-    return KandinskySR(patcher, model)
+def load(source, verify_mode, weight_dtype):
+    kind, path = source
+    if kind == "shards":
+        weights.verify(path, verify_mode)
+        sd = weights.load_state_dict(path)
+    else:
+        sd = comfy.utils.load_torch_file(path, safe_load=True)
+    options = {} if FP8[weight_dtype] is None else {"dtype": FP8[weight_dtype]}
+    model = comfy.sd.load_diffusion_model_state_dict(sd, model_options=options)
+    if model is None or not is_imagesr(model):
+        raise ValueError(f"{path} is not a Kandinsky ImageSR 2.0 transformer")
+    return model
 
 
 @torch.no_grad()
-def upscale_one(sr, vae, image, factor, t, overlap, tile_batch, bar):
-    model = sr.model
+def upscale_one(patcher, vae, image, factor, t, overlap, tile_batch, bar):
+    model = patcher.model.diffusion_model
     tile = model.baked_latent_size * 8
     lq_tile = tile // factor
     stride = max(1, int(lq_tile * (1.0 - overlap)))
@@ -104,8 +141,8 @@ def upscale_one(sr, vae, image, factor, t, overlap, tile_batch, bar):
         bar.update(len(chunk))
     lq = torch.cat(lq)
 
-    mm.load_models_gpu([sr.patcher], memory_required=ACTIVATION_BYTES_PER_TILE * tile_batch)  # 2. one step per tile
-    device = sr.patcher.load_device
+    mm.load_models_gpu([patcher], memory_required=ACTIVATION_BYTES_PER_TILE * tile_batch)  # 2. one step per tile
+    device = patcher.load_device
     autocast = torch.autocast(device_type="cuda", dtype=torch.bfloat16) if device.type == "cuda" else nullcontext()
     index = model.timestep_index(t)
     corrected = []
@@ -135,28 +172,29 @@ def upscale_one(sr, vae, image, factor, t, overlap, tile_batch, bar):
 
 class JanRTKandinskySRLoader:
     CATEGORY = CATEGORY
-    RETURN_TYPES = ("KANDINSKY_SR",)
-    RETURN_NAMES = ("sr_model",)
+    RETURN_TYPES = ("MODEL",)
+    RETURN_NAMES = ("model",)
     FUNCTION = "load"
-    DESCRIPTION = ("Loads the official Kandinsky ImageSR 2.0 release from models/kandinsky_sr/<folder> "
-                   "(the Hugging Face transformer/ shards, unchanged) and checks them against the pinned SHA-256.")
+    DESCRIPTION = ("Loads the official Kandinsky ImageSR 2.0 release (the Hugging Face transformer/ shards, unchanged) from "
+                   "models/diffusion_models or models/kandinsky_sr and checks them against the pinned SHA-256. Core Load "
+                   "Diffusion Model works too: pick any of the three shards.")
 
     @classmethod
     def INPUT_TYPES(cls):
         return {"required": {
-            "release": (list(release_folders()) or ["(put Kandinsky-ImageSR-2.0 in models/kandinsky_sr)"],),
+            "release": (list(sources()) or [EMPTY],),
             "verify": (["first load", "always", "never"], {"default": "first load",
-                       "tooltip": "SHA-256 of the 10 GB shards: once, then trust size + date (a small .janrt_verified.json beside them)."}),
+                       "tooltip": "SHA-256 of the 10 GB shards: once, then trust size + date (a small .janrt_verified.json beside them). A one-file model is not checked."}),
             "weight_dtype": (list(FP8), {"default": "bf16 (as released)",
-                             "tooltip": "fp8 stores the attention and feed-forward weights in 8 bit: about half the memory, slightly different output."}),
+                             "tooltip": "fp8 stores the weights in 8 bit: about half the memory, slightly different output."}),
         }}
 
     def load(self, release, verify, weight_dtype):
-        folders = release_folders()
-        if release not in folders:
-            raise FileNotFoundError("Kandinsky ImageSR 2.0 not found: download the transformer/ folder of "
-                                    "kandinskylab/Kandinsky-ImageSR-2.0 into models/kandinsky_sr/Kandinsky-ImageSR-2.0 (see README)")
-        return (load(folders[release], verify, weight_dtype),)
+        found = sources()
+        if release not in found:
+            raise FileNotFoundError("Kandinsky ImageSR 2.0 not found: download the transformer/ files of "
+                                    "kandinskylab/Kandinsky-ImageSR-2.0 into models/diffusion_models (see README)")
+        return (load(found[release], verify, weight_dtype),)
 
 
 class JanRTKandinskySRUpscale:
@@ -169,7 +207,7 @@ class JanRTKandinskySRUpscale:
     @classmethod
     def INPUT_TYPES(cls):
         return {"required": {
-            "sr_model": ("KANDINSKY_SR",),
+            "model": ("MODEL", {"tooltip": "Kandinsky ImageSR 2.0, from Load Diffusion Model or Load Kandinsky ImageSR 2.0."}),
             "vae": ("VAE", {"tooltip": "FLUX.1 VAE (ae.safetensors)."}),
             "image": ("IMAGE",),
             "upscale_factor": (["2", "4"], {"default": "2"}),
@@ -178,15 +216,18 @@ class JanRTKandinskySRUpscale:
             "tile_batch_size": ("INT", {"default": 1, "min": 1, "max": 16, "tooltip": "Tiles per model call: more is a little faster and uses more VRAM."}),
         }}
 
-    def upscale(self, sr_model, vae, image, upscale_factor, creativity, overlap, tile_batch_size):
+    def upscale(self, model, vae, image, upscale_factor, creativity, overlap, tile_batch_size):
+        if not is_imagesr(model):
+            raise ValueError("This MODEL is not Kandinsky ImageSR 2.0: load it with Load Diffusion Model (any of the "
+                             "three transformer shards) or Load Kandinsky ImageSR 2.0 (JanRT).")
         factor = int(upscale_factor)
         t = CREATIVITY_T[factor][creativity]
-        lq_tile = sr_model.model.baked_latent_size * 8 // factor
+        lq_tile = model.model.diffusion_model.baked_latent_size * 8 // factor
         stride = max(1, int(lq_tile * (1.0 - overlap)))
         _, h, w, _ = image.shape
         tiles = len(tile_positions(max(h, lq_tile), lq_tile, stride)) * len(tile_positions(max(w, lq_tile), lq_tile, stride))
         bar = comfy.utils.ProgressBar(3 * tiles * image.shape[0])
-        out = torch.stack([upscale_one(sr_model, vae, img[..., :3], factor, t, overlap, tile_batch_size, bar) for img in image])
+        out = torch.stack([upscale_one(model, vae, img[..., :3], factor, t, overlap, tile_batch_size, bar) for img in image])
         return (out.to(mm.intermediate_dtype() if hasattr(mm, "intermediate_dtype") else torch.float32),)
 
 
