@@ -5,6 +5,7 @@
   - The model math follows its `baked_transformer.py` and the Diffusers Kandinsky 5 modules.
   - The tiling and creativity presets follow its `pipeline.py`.
 - `kandinsky_sr/tiling.py` is copied from that repository unchanged.
+- `kandinsky_sr/release_config.json` is the weights release's `transformer/config.json` (revision `7d5b5ed`, MIT), copied unchanged (v0.2.3).
 - The layers come from ComfyUI core (`comfy/ldm/kandinsky5/model.py`, GPL-3.0); they are imported at run time, not copied.
 - The-aSak/ComfyUI-KSR-Unofficial (MIT) was the first native port. We read it as a reference; no code was copied.
 - Weights are not included. They are the official Kandinsky ImageSR 2.0 release (MIT), and its VAE is FLUX.1-schnell's `ae.safetensors` (Apache-2.0, Black Forest Labs).
@@ -19,11 +20,11 @@
 
 **`kandinsky_vsr/`**: a copy of the Kandinsky Lab's ComfyUI node for Kandinsky 6.0 VSR 2.0, https://github.com/kandinskylab/kandinsky-video-sr (`comfyui/kandinsky6_vsr/`), commit `6544fab`, Apache-2.0 (its `LICENSE` is kept in `kandinsky_vsr/`; the repository root is MIT).
 - Our changes are listed in `kandinsky_vsr/CHANGES_vs_upstream_6544fab.patch`:
-  - three optional settings that port the lab's own Python-library fixes into the node (library commit `b15e2aa`): `decode_spatial_splits` and `decode_segment_frames` (decode in strips and short segments; on 16 GB the upstream node runs out of memory), and `staged_residency` (one stage's model on the GPU at a time). Defaults are 4 / 4 / on, which fit a 16 GB card; 1 / 0 / off is the upstream behaviour;
+  - three optional settings that port the lab's own Python-library fixes into the node (library commit `b15e2aa`): `decode_spatial_splits` and `decode_segment_frames` (decode in strips and short segments; on 16 GB the upstream node runs out of memory), and `staged_residency` (one stage's model on the GPU at a time). Defaults are 4 / 4 / on, which fit a 16 GB card; 1 / 0 / off is the upstream behavior;
   - the lab's open PR #7 (head `e501bca`): the SR sampling settings attach only to the SR DiT, so the lab's text-to-video `kandinsky6` pack keeps loading beside this one;
   - the model download route and button removed; Hub downloads refused (place the weights by hand);
   - node ids prefixed `JanRT`;
-  - v0.2.1: the VAE and latent-upscaler loaders also find the weights on their own (`models/vae`, `models/latent_upscale_models`, `models/upscale_models`), recognised by their tensor names and read with a copy of the release's configs; the console names the folders searched when a list is empty; saved names load with either path separator.
+  - v0.2.1: the VAE and latent-upscaler loaders also find the weights on their own (`models/vae`, `models/latent_upscale_models`, `models/upscale_models`), recognized by their tensor names and read with a copy of the release's configs; the console names the folders searched when a list is empty; saved names load with either path separator.
 - `kandinsky_vsr/bundle_configs/`: the four small config files of the Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers release (https://huggingface.co/kandinskylab/Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers, revision `02a370a`, MIT), unchanged.
 - Weights are not included (Kandinsky 6.0 VSR 2.0, MIT).
 

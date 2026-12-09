@@ -3,7 +3,10 @@ ReCaVSR (pinned copies). No network access, no downloads, no update checks: weig
 import logging
 
 from .kandinsky_sr.nodes import NODE_CLASS_MAPPINGS as _K, NODE_DISPLAY_NAME_MAPPINGS as _KD
+from .kandinsky_sr.register import register as _register_kandinsky_sr
 from .steppe.nodes import NODE_CLASS_MAPPINGS as _S, NODE_DISPLAY_NAME_MAPPINGS as _SD
+
+_register_kandinsky_sr()  # lets core Load Diffusion Model read Kandinsky ImageSR 2.0 (any shard, or one merged file)
 
 NODE_CLASS_MAPPINGS = {**_K, **_S}
 NODE_DISPLAY_NAME_MAPPINGS = {**_KD, **_SD}
