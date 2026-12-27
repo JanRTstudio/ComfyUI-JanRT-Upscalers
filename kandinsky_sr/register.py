@@ -62,7 +62,9 @@ def is_imagesr(model_patcher):
     return isinstance(getattr(getattr(model_patcher, "model", None), "diffusion_model", None), KandinskyImageSR)
 
 
-def detect(state_dict, prefix):
+def release_mismatch(state_dict, prefix):
+    """None if the tensors are the 4B 2.0 release's, else (found, expected). v0.2.4: Kandinsky ImageSR 2.0 Flash (2B)
+    carries the same marker tensors; ComfyUI core loads it, so a file that isn't the 4B release goes back to core."""
     cfg = weights.RELEASE_CONFIG
 
     def shape(name):
@@ -76,8 +78,13 @@ def detect(state_dict, prefix):
              "feed_forward": shape("visual_transformer_blocks.0.feed_forward.in_layer.weight")}
     expected = {"blocks": cfg["num_visual_blocks"], "time_embed_table": (len(cfg["baked_timesteps"]), cfg["time_dim"]),
                 "feed_forward": (cfg["ff_dim"], cfg["model_dim"])}
-    if found != expected:
-        raise ValueError(f"Kandinsky ImageSR checkpoint does not match the 2.0 release: {found} vs {expected}")
+    return None if found == expected else (found, expected)
+
+
+def detect(state_dict, prefix):
+    mismatch = release_mismatch(state_dict, prefix)
+    if mismatch is not None:
+        raise ValueError("Kandinsky ImageSR checkpoint does not match the 2.0 release: {} vs {}".format(*mismatch))
     return {"image_model": IMAGE_MODEL}
 
 
@@ -110,7 +117,7 @@ def _install(module, name, make_wrapper):
 
 def _detector(current):
     def detect_unet_config(state_dict, key_prefix, *args, **kwargs):
-        if all(key_prefix + k in state_dict for k in weights.MARKER_KEYS):
+        if all(key_prefix + k in state_dict for k in weights.MARKER_KEYS) and release_mismatch(state_dict, key_prefix) is None:
             return detect(state_dict, key_prefix)
         return current(state_dict, key_prefix, *args, **kwargs)
 

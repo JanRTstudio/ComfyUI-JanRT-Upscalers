@@ -38,6 +38,8 @@ FLUX1_VAE_SCALING = 0.3611
 FP8 = {"bf16 (as released)": None, "fp8_e4m3fn": torch.float8_e4m3fn}
 VAE_CHUNK = 8
 ACTIVATION_BYTES_PER_TILE = 768 * 1024 ** 2
+USE_CORE = ("ComfyUI v0.50.0 and newer runs the lab's current files without this pack: open the template \"Image Upscale: "
+            "Kandinsky ImageSR 2.0\". This pack's nodes only take the three November shards (revision 7d5b5ed, see the README).")
 EMPTY = "(no Kandinsky ImageSR 2.0 found: see the console)"
 _reported_empty = set()
 
@@ -102,9 +104,7 @@ def sources():
     elif not _reported_empty:
         # An empty list is a dropdown that won't open: say where we looked, once.
         _reported_empty.add(True)
-        log.warning("JanRT Upscalers: no Kandinsky ImageSR 2.0 found. Searched: %s. Put the three transformer/ files of "
-                    "kandinskylab/Kandinsky-ImageSR-2.0 in models/diffusion_models (or models/kandinsky_sr), then press "
-                    "R in ComfyUI.", "; ".join(_roots()))
+        log.warning("JanRT Upscalers: no Kandinsky ImageSR 2.0 shards found. Searched: %s. " + USE_CORE, "; ".join(_roots()))
     return found
 
 
@@ -118,7 +118,7 @@ def load(source, verify_mode, weight_dtype):
     options = {} if FP8[weight_dtype] is None else {"dtype": FP8[weight_dtype]}
     model = comfy.sd.load_diffusion_model_state_dict(sd, model_options=options)
     if model is None or not is_imagesr(model):
-        raise ValueError(f"{path} is not a Kandinsky ImageSR 2.0 transformer")
+        raise ValueError(f"{path} is not the November release of Kandinsky ImageSR 2.0. {USE_CORE}")
     return model
 
 
@@ -192,8 +192,7 @@ class JanRTKandinskySRLoader:
     def load(self, release, verify, weight_dtype):
         found = sources()
         if release not in found:
-            raise FileNotFoundError("Kandinsky ImageSR 2.0 not found: download the transformer/ files of "
-                                    "kandinskylab/Kandinsky-ImageSR-2.0 into models/diffusion_models (see README)")
+            raise FileNotFoundError(f"Kandinsky ImageSR 2.0 shards not found. {USE_CORE}")
         return (load(found[release], verify, weight_dtype),)
 
 
@@ -218,8 +217,7 @@ class JanRTKandinskySRUpscale:
 
     def upscale(self, model, vae, image, upscale_factor, creativity, overlap, tile_batch_size):
         if not is_imagesr(model):
-            raise ValueError("This MODEL is not Kandinsky ImageSR 2.0: load it with Load Diffusion Model (any of the "
-                             "three transformer shards) or Load Kandinsky ImageSR 2.0 (JanRT).")
+            raise ValueError(f"This MODEL is not the November release of Kandinsky ImageSR 2.0. {USE_CORE}")
         factor = int(upscale_factor)
         t = CREATIVITY_T[factor][creativity]
         lq_tile = model.model.diffusion_model.baked_latent_size * 8 // factor

@@ -19,6 +19,9 @@ SHARDS = {
 }
 MARKER = ".janrt_verified.json"  # written beside the shards after a full hash check: {file: [size, mtime_ns, sha256]}
 MARKER_KEYS = ("time_embed_table", "visual_transformer_blocks.0.xattn_bias_table")  # tensors only ImageSR has
+# v0.2.4: tensors of the files ComfyUI core loads itself, not ours: ImageSR 2.0 Flash, and the 4B as re-released in one
+# file (bf16 on the model page, INT8 / W4A8 ConvRot), whose modulation is baked into a table
+CORE_KEYS = ("visual_transformer_blocks.0.self_attention.qkv.weight", "visual_transformer_blocks.0.visual_modulation_table")
 with open(os.path.join(os.path.dirname(__file__), "release_config.json"), encoding="utf-8") as _f:
     RELEASE_CONFIG = json.load(_f)
 log = logging.getLogger("JanRT.KandinskySR")
@@ -73,9 +76,9 @@ def tensor_names(path):
 
 
 def is_single_file(path):
-    """A one-file Kandinsky ImageSR transformer (for example merged from the shards)."""
+    """The November release merged into one file (not the lab's newer one-file release: core loads that)."""
     return path.lower().endswith(".safetensors") and os.path.basename(path) not in SHARDS \
-        and all(k in tensor_names(path) for k in MARKER_KEYS)
+        and all(k in tensor_names(path) for k in MARKER_KEYS) and not any(k in tensor_names(path) for k in CORE_KEYS)
 
 
 def _sha256(path, chunk=64 * 1024 * 1024):

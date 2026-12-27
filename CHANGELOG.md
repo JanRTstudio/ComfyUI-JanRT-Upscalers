@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.2.4 (2026-12-26)
+
+**Kandinsky ImageSR 2.0 now runs on ComfyUI's own nodes (v0.50.0 or newer), and this version stops getting in their way.** The lab has replaced the three November files on its model page with one newer file, and also offers an INT8 one. v0.2.3 claimed those in Load Diffusion Model and stopped with `checkpoint does not match the 2.0 release: ... (26, 512) vs (19, 512)`, even in the official template.
+
+- **The lab's newer files go to ComfyUI.** Tested with the INT8 file: the official template's nodes run with this pack installed.
+- **Our own ImageSR nodes stay, for the three November files only.** Same loading path, same output (65.1 dB against the November run, at x2).
+- **Clear messages.** Our loader no longer lists the newer files, and our upscale node says which template to open when it gets one.
+
+Kandinsky ImageSR 2.0 **Flash** also loads with this pack installed. Flash (the 2B model, coming to ComfyUI in [#18580](https://github.com/Comfy-Org/ComfyUI/pull/18580), still open on Dec 26) carries the same marker tensors as the 4B release, so v0.2.3 claimed Flash files in Load Diffusion Model and stopped with `checkpoint does not match the 2.0 release: blocks 47 ... vs 50`.
+
+- **The pack only claims the 4B release now.** A file whose shapes are not the 4B release's goes back to ComfyUI core, so core loads Flash (bf16, int8 and w4a8 tested on the PR's checkout).
+- **Load Kandinsky ImageSR 2.0 (JanRT) no longer lists Flash files** (it skips files with a fused `qkv` attention weight or a baked modulation table).
+- No change for the 4B: same loading path, same output (64.9 dB between v0.2.3 and v0.2.4 runs, the noise between two ComfyUI sessions; runs within one session are identical).
+
 ## v0.2.3 (2026-12-09)
 
 Kandinsky ImageSR 2.0 now loads like any other model, after a viewer's report: on ComfyUI Desktop the weights placed in `models/kandinsky_sr` never showed up, and the custom `KANDINSKY_SR` input made wiring hard.

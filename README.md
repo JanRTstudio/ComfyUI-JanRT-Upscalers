@@ -1,11 +1,17 @@
 # ComfyUI-JanRT-Upscalers
 
-Four new upscalers for ComfyUI, from the JanRT Studio videos on image and video upscaling:
+Upscalers for ComfyUI, from the JanRT Studio videos on image and video upscaling.
 
-- **Kandinsky ImageSR 2.0** (Kandinsky Lab, MIT). Pixels in, x2 or x4 out, one model step per 1024 px tile, with a creativity dial from 0 to 8. Our own node, built on ComfyUI's own Kandinsky 5 layers.
+> **Here for Kandinsky ImageSR 2.0? You don't need this pack anymore.** ComfyUI v0.50.0 and newer runs it with its own nodes: open the template **Image Upscale: Kandinsky ImageSR 2.0** and turn **Enable tiling** on, or use [our ready workflow](https://github.com/JanRTstudio/comfyui-workflows/tree/main/2611-upscalers).
+>
+> **On v0.2.3 of this pack? Update to v0.2.4.** v0.2.3 stops ComfyUI from loading the lab's current files ("checkpoint does not match the 2.0 release").
+
+What's inside:
+
 - **Steppe** (TensorForger, MIT). A 2x latent upscaler that sits between KSampler and VAE Decode, for Wan 2.1-VAE models (Krea 2, Qwen-Image, Wan) and FLUX.2-VAE models (FLUX.2, FLUX 3 Klein, MOSS-Image). A pinned copy of ComfyUI-Steppe.
 - **Kandinsky VSR 2.0** (Kandinsky Lab, MIT weights). Video x2 or x4, two steps, up to 15s at 24 fps. A pinned copy of the lab's own ComfyUI node, **with the lab's memory fix ported in**, so it runs on a 16 GB card (below).
 - **ReCaVSR** (USTC, Apache-2.0 weights). One-step streaming video upscaling. A pinned copy of Pedro Marinho's ComfyUI port (GPL-3.0).
+- **Kandinsky ImageSR 2.0, the November files** (Kandinsky Lab, MIT). Our node from the video, kept for saved workflows that use the first release's three files.
 
 RelayVSR and SeedVR2, the other two in the video comparison, are built into ComfyUI: no pack needed.
 
@@ -14,7 +20,7 @@ RelayVSR and SeedVR2, the other two in the video comparison, are built into Comf
 > - The image upscalers check the official weights against pinned SHA-256 hashes (a Kandinsky file you merged yourself is not checked); the video files' hashes are listed below.
 > - It is frozen: it never updates itself, so nothing new reaches your ComfyUI unless you pull a new version yourself.
 >
-> Native ComfyUI support for Kandinsky ImageSR was requested in [ComfyUI #17998](https://github.com/Comfy-Org/ComfyUI/issues/17998). When native nodes land, prefer them. This pack is for trying the models now.
+> When ComfyUI gets its own nodes for a model, prefer them, as with Kandinsky ImageSR 2.0 above. From v0.2.4 the pack leaves the lab's newer ImageSR files (bf16 in one file, INT8, Flash) to ComfyUI.
 
 ## Install
 
@@ -22,11 +28,11 @@ RelayVSR and SeedVR2, the other two in the video comparison, are built into Comf
 
 ```
 cd ComfyUI/custom_nodes
-git clone --branch v0.2.3 https://github.com/JanRTstudio/ComfyUI-JanRT-Upscalers
+git clone --branch v0.2.4 https://github.com/JanRTstudio/ComfyUI-JanRT-Upscalers
 pip install -r ComfyUI-JanRT-Upscalers/requirements.txt
 ```
 
-No git? On this page, **Releases > v0.2.3 > Source code (zip)**, and unzip it into `ComfyUI/custom_nodes`.
+No git? On this page, **Releases > v0.2.4 > Source code (zip)**, and unzip it into `ComfyUI/custom_nodes`.
 
 `requirements.txt` is only for Kandinsky VSR (`loguru`, `omegaconf`, `pydantic`). On the Windows portable build, run it with ComfyUI's own Python, from the `ComfyUI_windows_portable` folder:
 
@@ -36,13 +42,15 @@ python_embeded\python.exe -m pip install -r ComfyUI\custom_nodes\ComfyUI-JanRT-U
 
 Without them, the other nodes still load and the console says what to install. Restart ComfyUI: every node is under **JanRT/upscale**.
 
-**Updating** from an earlier version: `git fetch --tags` and `git checkout v0.2.3` in the pack's folder (or replace the folder with the new zip), run the `pip install` line above again, and restart ComfyUI. Changes per version: `CHANGELOG.md`. From v0.2.2 or earlier: Kandinsky ImageSR Upscale now takes a `MODEL`, so in an old workflow wire **Load Diffusion Model** into it (below).
+**Updating** from an earlier version: `git fetch --tags` and `git checkout v0.2.4` in the pack's folder (or replace the folder with the new zip), run the `pip install` line above again, and restart ComfyUI. Changes per version: `CHANGELOG.md`.
 
 ## Weights: image upscalers (download by hand)
 
-### Kandinsky ImageSR 2.0: `ComfyUI/models/diffusion_models/Kandinsky-ImageSR-2.0/`
+### Kandinsky ImageSR 2.0, November files: `ComfyUI/models/diffusion_models/Kandinsky-ImageSR-2.0/`
 
-Get the three shards from the `transformer` folder of [kandinskylab/Kandinsky-ImageSR-2.0](https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0/tree/7d5b5ed7def0b45b98f398c0b295a6b1658863db/transformer) (revision `7d5b5ed`) and put them in `models/diffusion_models/Kandinsky-ImageSR-2.0/`, as they are. No `config.json` needed (the pack carries the release's):
+**Only for our own node.** For ComfyUI's nodes, get the lab's [INT8 file](https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0-INT8-ConvRot) instead (4 GB).
+
+The model page now holds one newer file, which our node does not take. The three November files are still in its history. Get the three shards from the `transformer` folder of [kandinskylab/Kandinsky-ImageSR-2.0](https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0/tree/7d5b5ed7def0b45b98f398c0b295a6b1658863db/transformer) (revision `7d5b5ed`) and put them in `models/diffusion_models/Kandinsky-ImageSR-2.0/`, as they are. No `config.json` needed (the pack carries the release's):
 
 | File | Size | SHA-256 |
 |---|---|---|
@@ -121,8 +129,8 @@ ReCaVSR's `kernels: fast` uses Triton when it is installed and falls back to PyT
 
 | Node | What it does |
 |---|---|
-| Load Kandinsky ImageSR 2.0 (JanRT) | Optional: core Load Diffusion Model does the same. Lists the releases in `models/diffusion_models` and `models/kandinsky_sr`, checks the hashes, gives a `MODEL`. `weight_dtype` fp8 saves little on 16 GB and changes the output slightly, so keep bf16. |
-| Kandinsky ImageSR Upscale (JanRT) | Takes the `MODEL` from Load Diffusion Model, the FLUX.1 VAE and your picture. x2 / x4. Creativity 0 stays closest to the input, 4 is the release default, 8 invents the most. **For real photos of people, stay at 0–4: 8 can change a face.** |
+| Load Kandinsky ImageSR 2.0 (JanRT) | November files only. Optional: core Load Diffusion Model does the same. Lists the releases in `models/diffusion_models` and `models/kandinsky_sr`, checks the hashes, gives a `MODEL`. `weight_dtype` fp8 saves little on 16 GB and changes the output slightly, so keep bf16. |
+| Kandinsky ImageSR Upscale (JanRT) | November files only. Takes the `MODEL` from Load Diffusion Model, the FLUX.1 VAE and your picture. x2 / x4. Creativity 0 stays closest to the input, 4 is the release default, 8 invents the most. **For real photos of people, stay at 0–4: 8 can change a face.** |
 | Load Steppe Upscaler (JanRT) | Lists the Steppe files you placed; checks released ones against their hash. |
 | Steppe Upscale Latent (JanRT) | 2x the latent; wire it between KSampler and VAE Decode. For 4x, chain two. On illustrations, hff 0.9 on both passes adds grain to flat areas; 0.6 on the second keeps them clean. For 4x, use VAE Decode (Tiled) on 16 GB. |
 | Load Kandinsky VSR VAE (JanRT) / Load Kandinsky VSR Latent Upscaler (JanRT) | Read `vae/` and `latent_upscaler/` from the Diffusers bundle. The latent upscaler's `target_scale` must match the upscale's scale (2x or 4x). |
@@ -143,6 +151,7 @@ We also took the lab's open fix for loading beside their text-to-video pack (PR 
 
 | | 2x | 4x |
 |---|---|---|
+| Kandinsky ImageSR 2.0 (ComfyUI's nodes, INT8, tiling on) | 7–9s | 26–34s |
 | Kandinsky ImageSR 2.0 (this pack) | 13s | 43s |
 | Steppe 200M (latent in, VAE decode included) | 4s | 24s and up (the 4K VAE decode is the limit) |
 
