@@ -1,7 +1,7 @@
 [project]
 name = "comfyui-janrt-upscalers"
-description = "Kandinsky ImageSR 2.0 on ComfyUI's own Kandinsky 5 layers, plus pinned, offline copies of Steppe, Kandinsky VSR 2.0 (with the lab's decode fix ported in) and ReCaVSR."
-version = "0.2.4"
+description = "Kandinsky ImageSR 2.0 Flash for ComfyUI's own nodes, WinkyUpscaler 2, Kandinsky ImageSR 2.0, plus pinned, offline copies of Steppe, Kandinsky VSR 2.0 (with the lab's decode fix ported in) and ReCaVSR."
+version = "0.3.0"
 license = { file = "LICENSE" }
 dependencies = ["loguru>=0.7.0", "omegaconf>=2.3.0", "pydantic>=2.0"]
 

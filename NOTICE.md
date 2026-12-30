@@ -10,6 +10,15 @@
 - The-aSak/ComfyUI-KSR-Unofficial (MIT) was the first native port. We read it as a reference; no code was copied.
 - Weights are not included. They are the official Kandinsky ImageSR 2.0 release (MIT), and its VAE is FLUX.1-schnell's `ae.safetensors` (Apache-2.0, Black Forest Labs).
 
+**`kandinsky_flash/`**: adapted from ComfyUI pull request #18580 (https://github.com/Comfy-Org/ComfyUI/pull/18580, head `ade3371b6`), **GPL-3.0**, as ComfyUI. This folder is GPL-3.0.
+- `model.py`: the Flash blocks (31x31 neighborhood attention, per-block widths, the bridge). Ours: it subclasses ComfyUI's own Kandinsky 5 model instead of changing it, and the pull request's memory-compiler scopes are left out (they stopped with an error on Windows in our test).
+- `register.py`: our own code. ComfyUI's detector runs first; ours answers only for a Flash file that ComfyUI does not recognize.
+- Weights are not included. They are the official Kandinsky ImageSR 2.0 Flash releases (MIT).
+
+**`winky/`**: a copy of Comfy-WinkyUpscaler-2 by ussoewwin, https://github.com/ussoewwin/Comfy-WinkyUpscaler-2, commit `ebe9dd3`, Apache-2.0, which integrates WinkyUpscaler 2 by Luca Castelli (https://github.com/zyromay/WinkyUpscaler-2, Apache-2.0). Its `LICENSE` and `NOTICE` are kept in `winky/`.
+- Our changes: node ids prefixed `JanRT` and the category moved, and the loader reads the weights from `models/upscale_models` and checks their SHA-256, all in `nodes.py`. `winkynet.py` is unchanged.
+- The weights (Apache-2.0) are not included: the user downloads the author's files. The line about them in `winky/NOTICE` describes ussoewwin's repository.
+
 **`steppe/`**: a copy of ComfyUI-Steppe by TensorForger (MIT), https://github.com/TensorForger/ComfyUI-Steppe, commit `df0ab4b`.
 - Its own `LICENSE` and `NOTICE` are kept in `steppe/`.
 - Our changes are listed in `steppe/CHANGES_vs_upstream_df0ab4b.patch`:

@@ -1,0 +1,21 @@
+WinkyUpscaler 2
+Copyright 2026 Luca Castelli (zyromay / Winky, https://getwinky.me)
+
+Comfy-WinkyUpscaler-2
+Copyright 2026 ussoewwin
+
+This repository is a ComfyUI integration of WinkyUpscaler 2
+(https://github.com/zyromay/WinkyUpscaler-2). WinkyUpscaler 2 is licensed
+under the Apache License, Version 2.0.
+
+Files copied unmodified from WinkyUpscaler 2:
+  winkynet.py
+  weights/WinkyUpscaler2-Detailed_x4.safetensors
+  weights/WinkyUpscaler2-Fast_x4.safetensors
+
+ComfyUI integration files added by ussoewwin (Apache License 2.0):
+  __init__.py
+  nodes.py
+  pyproject.toml
+  requirements.txt
+  README.md

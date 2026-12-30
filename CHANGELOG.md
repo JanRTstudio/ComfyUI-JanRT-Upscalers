@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.3.0 (2026-12-30)
+
+**Kandinsky ImageSR 2.0 Flash and WinkyUpscaler 2.**
+
+- **Flash loads in ComfyUI's own Load Diffusion Model** (bf16, INT8 and W4A8 files). ComfyUI's own support is still an open pull request ([#18580](https://github.com/Comfy-Org/ComfyUI/pull/18580)); until it lands, this pack teaches the core loader to read the files. There is no node of ours in the workflow: scheduler, sampler and VAE are ComfyUI's.
+- **It steps aside by itself.** ComfyUI is always asked first. Once your ComfyUI knows Flash, its code runs and ours does nothing, and the same workflow keeps working. Tested on the pull request's checkout: our code was not used, and the output did not change.
+- **Same picture as the pull request's code:** 48 to 54 dB on six test pictures (x2 and x4, W4A8). On ComfyUI v0.50.0 and an RTX 4070 Ti SUPER, a 480x640 picture at x2 takes about a second, and a 960x1280 one at x4 with tiled VAE 35 to 37s (9 GB peak).
+- **WinkyUpscaler 2** by Luca Castelli, for small text at x2: two new nodes, a pinned copy of ussoewwin's Comfy-WinkyUpscaler-2. Put the author's file in `models/upscale_models/` (link in the README).
+- Flash needs ComfyUI v0.50.0 or newer. On an older one the console says so, and the rest of the pack still loads.
+- No change to the other nodes.
+
 ## v0.2.4 (2026-12-26)
 
 **Kandinsky ImageSR 2.0 now runs on ComfyUI's own nodes (v0.50.0 or newer), and this version stops getting in their way.** The lab has replaced the three November files on its model page with one newer file, and also offers an INT8 one. v0.2.3 claimed those in Load Diffusion Model and stopped with `checkpoint does not match the 2.0 release: ... (26, 512) vs (19, 512)`, even in the official template.
